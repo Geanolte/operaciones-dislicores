@@ -276,6 +276,11 @@ input.ofc:focus,select.ofc:focus,input.mzc:focus,select.mzc:focus,input.ofcc:foc
 .ofc.err,.mzc.err,.ofcc.err{background:#f9d6d2}
 input.ofcc{box-sizing:border-box;padding:5px 6px;font-size:13px;border:1px solid #d6cfbd;border-radius:4px;margin:0}
 
+/* ---- Semáforos incrustado ---- */
+.semwrap{margin:0 -12px}
+.semframe{width:100%;height:calc(100vh - 118px);height:calc(100dvh - 118px);min-height:420px;border:0;display:block;background:#fff}
+.semfoot{padding:6px 12px;text-align:center}
+
 </style>
 </head>
 <body>
@@ -907,7 +912,6 @@ function semCardHtml(x,nombre){
   var est=estadoSem(x), cls=est==="completada"?"ok":est==="en_curso"?"curso":"";
   return '<button class="task '+cls+'" data-act="irsem"><div class="tt"><b>'+esc(x.titulo)+'</b>'+estadoChip(est)+'</div><div class="sub">Toma de semáforos de vencimiento'+(nombre?' · '+esc(nombre):'')+' · se trabaja en la app de Semáforos</div>'+barra(x.total?x.final/x.total:0,true)+'<div class="mini"><span class="chip">'+x.final+' de '+x.total+' referencias</span>'+(x.curso?'<span class="chip warn">'+x.curso+' en proceso</span>':'')+'<span class="chip sel">Abrir en Semáforos →</span></div></button>';
 }
-ACT.irsem=function(){ if(S.me) guardarIdentidad(S.me); location.href=SEMAFOROS_URL; };
 
 /* ---------- inicio ---------- */
 var HOME={tareas:[],libres:[],sem:[],cnt:{},cargando:false,err:""};
@@ -960,7 +964,7 @@ VIEWS.home=function(){
     '<button class="tile" data-act="ir" data-v="recibos"><div class="ic">▼</div><div><b>Recibo'+nb("recibo")+' <i class="bobra">EN CONSTRUCCIÓN</i></b><span>Descargar un vehículo contra el traslado (TCO) o la orden de compra</span></div></button>'+
     '<button class="tile" data-act="ir" data-v="ciclico"><div class="ic">↻</div><div><b>Conteo cíclico'+nb("ciclico")+' <i class="bobra">EN CONSTRUCCIÓN</i></b><span>Programación diaria de conteos y confiabilidad del inventario</span></div></button>'+
     '<button class="tile" data-act="irrepdesp"><div class="ic">▤</div><div><b>Reporte de despacho</b><span>Consolidado por referencia, vehículo, documento o cliente, con descarga a Excel</span></div></button>'+
-    '<button class="tile" data-act="irsem"><div class="ic">◐</div><div><b>Semáforos de vencimiento</b><span>Se abre con tu mismo usuario, sin volver a ingresar</span></div></button>'+
+    '<button class="tile" data-act="irsem"><div class="ic">◐</div><div><b>Semáforos de vencimiento</b><span>Dentro de Operaciones, con tu mismo usuario</span></div></button>'+
     '</div>'+pendientesHtml()+configEscaneoHtml()+
     '<h2>Administración</h2><div class="tg">'+
     '<button class="tile" data-act="ir" data-v="vehiculos"><div class="ic">⛟</div><div><b>Vehículos</b><span>Conductor, vencimientos, capacidad y cubicación</span></div></button>'+
@@ -4057,6 +4061,22 @@ ACT.reabrirtarea=async function(){
   if(!confirm("¿Reabrir esta tarea? Vuelve a quedar en curso para que el auxiliar la termine y la finalice de nuevo.")) return;
   try{ var c={estado:"en_curso",finalizadoEn:null,reabiertoEn:ahora(),reabiertoPor:S.me.id,actualizadoEn:ahora()}; await DB.patch("ops_tareas",W.id,c); Object.assign(W.d,c); toast("Tarea reabierta"); render(); }
   catch(e){ toast("No se pudo reabrir: "+(e.message||e),4500); }
+};
+
+/* ===== 66f_semaforos_embed.js ===== */
+/* ====================== SEMÁFOROS DENTRO DE OPERACIONES (fase 1: menú e identidad únicos) ======================
+   Semáforos se abre como una vista más de la súper app (iframe), con la misma sesión: las dos apps viven en el mismo sitio (geanolte.github.io),
+   así que comparten la identidad (sessionStorage) y no vuelven a pedir clave. Con ?embed=1 Semáforos oculta su botón «Operaciones» y «Salir».
+   Si el navegador no permite incrustarla, queda el botón para abrirla en una pestaña aparte. */
+var SEM={}; 
+ACT.irsem=function(){ if(S.me) guardarIdentidad(S.me); SEM={}; go("semaforos"); };
+ACT.semaparte=function(){ if(S.me) guardarIdentidad(S.me); window.open(SEMAFOROS_URL,"_blank","noopener"); };
+VIEWS.semaforos=function(){
+  topbar("Semáforos de vencimiento",subtituloUsuario(),true);
+  var u=SEMAFOROS_URL+(SEMAFOROS_URL.indexOf("?")<0?"?":"&")+"embed=1";
+  app('<div class="semwrap"><iframe class="semframe" id="semframe" src="'+esc(u)+'" title="Semáforos de vencimiento" allow="camera; clipboard-write; fullscreen" referrerpolicy="same-origin"></iframe>'+
+    '<div class="semfoot small muted">¿No carga o la cámara no abre? <button class="btn ghost sm" data-act="semaparte">Abrir en una pestaña aparte</button></div></div>');
+  $("#app").classList.add("wide");
 };
 
 /* ===== 67_ubicaciones.js ===== */
