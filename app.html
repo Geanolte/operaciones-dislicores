@@ -268,6 +268,13 @@ input.mc:focus{border-color:#8a6d2b;background:#fffdf5;outline:none}
 input.mc.falta{background:#fdecea}
 input.mc.ok{background:#e3f4e6}
 input.mc.err{background:#f9d6d2}
+input.ofc,select.ofc,input.mzc,select.mzc{width:100%;min-width:56px;box-sizing:border-box;border:1px solid transparent;background:transparent;padding:5px 6px;font-size:13px;border-radius:4px;margin:0;color:inherit}
+input.ofc:hover,select.ofc:hover,input.mzc:hover,select.mzc:hover{border-color:#d6cfbd}
+input.ofc:focus,select.ofc:focus,input.mzc:focus,select.mzc:focus,input.ofcc:focus{border-color:#8a6d2b;background:#fffdf5;outline:none}
+.ofc.falta,.mzc.falta{background:#fdecea}
+.ofc.ok,.mzc.ok,.ofcc.ok{background:#e3f4e6}
+.ofc.err,.mzc.err,.ofcc.err{background:#f9d6d2}
+input.ofcc{box-sizing:border-box;padding:5px 6px;font-size:13px;border:1px solid #d6cfbd;border-radius:4px;margin:0}
 
 </style>
 </head>
@@ -3972,16 +3979,15 @@ VIEWS.ofertas=function(){
   var cab='<h1>Ofertas</h1><p class="muted small">Base única de las 5 ciudades. Toda oferta que aparece en un listado se registra aquí sola. Las <b>virtuales</b> se desglosan en sus componentes al crear la sesión; las demás se dejan como producto armado. Una ciudad puede tener una excepción.</p>';
   var fl=[["todas","Todas"],["sin","Sin categorizar"],["virtual","Virtuales"],["no","No virtuales"],["sincomp","Sin composición ("+sc+")"]];
   var side='<div class="kpis kp2"><div class="kpi"><b>'+nf(todas.length)+'</b><span>Ofertas</span></div><div class="kpi"><b>'+nf(v)+'</b><span>Virtuales</span></div><div class="kpi"><b>'+nf(s)+'</b><span>Sin categorizar</span></div></div>'+
-    '<div class="sp"></div><button class="btn gold block" data-act="ofnueva">+ Agregar oferta</button><div class="sp"></div><button class="btn ghost block" data-act="ofexportar">Descargar la lista (Excel)</button><div class="sp"></div><button class="btn ghost block" data-act="ofexpsincomp">Descargar las que faltan componentes</button><div class="sp"></div>'+BTN_BORRAR+'data-act="ofborrar" '+(lista.length?'':'disabled')+'>Eliminar las '+nf(lista.length)+' de la lista</button>'+
+    '<div class="sp"></div><button class="btn gold block" data-act="ofnueva">+ Agregar oferta</button><div class="sp"></div><button class="btn ghost block" data-act="ofexportar">Descargar la lista (Excel)</button><div class="sp"></div><button class="btn ghost block" data-act="ofexpsincomp">Descargar las que faltan componentes</button><div class="sp"></div><div class="row"><button class="btn ghost sm grow" data-act="ofmarcar" data-v="1" '+(lista.length?'':'disabled')+'>Lista → Virtual</button><button class="btn ghost sm grow" data-act="ofmarcar" data-v="0" '+(lista.length?'':'disabled')+'>Lista → No virtual</button></div><div class="sp"></div>'+BTN_BORRAR+'data-act="ofborrar" '+(lista.length?'':'disabled')+'>Eliminar las '+nf(lista.length)+' de la lista</button>'+
     '<label class="lb">Mostrar</label><div class="seg vseg">'+fl.map(function(f){ return '<span class="chip btn2 '+(OF.filtro===f[0]?"sel":"")+'" data-act="offiltro" data-f="'+f[0]+'">'+f[1]+'</span>'; }).join("")+'</div>'+
     '<label class="lb">Buscar</label><input type="search" id="ofq" placeholder="Código o descripción" value="'+esc(OF.q)+'">'+
     '<div class="sp"></div><div class="card gold"><b>Composición de ofertas</b><p class="small muted">Excel con Referencia, Desc. Item, Referencia comp., Desc. item comp. y Cantidad Requerida (o OFERTA / COMPONENTE / CANT). Reemplaza la composición de las ofertas que vengan en el archivo y registra las nuevas.</p><button class="btn block" data-act="ofcomp">Cargar composición (Excel)</button><div class="sp"></div><button class="btn ghost sm" data-act="plantilla" data-t="composicion">Descargar plantilla</button></div>'+
     '<div class="card gold"><b>Categorías de ofertas</b><p class="small muted">Excel con Referencia, Descripcion y Virtual (SI/NO); opcionalmente una columna por ciudad con la excepción SI/NO.</p><button class="btn block" data-act="ofcat">Cargar categorías (Excel)</button><div class="sp"></div><button class="btn ghost sm" data-act="plantilla" data-t="categorias">Descargar plantilla</button></div>'+
     '<div class="card gold"><b>Categorizar desde el Excel de zonas</b><p class="small muted">Usa la columna Desglosar_Oferta (SI/NO) para categorizar las que aún no tienen categoría.</p><button class="btn block" data-act="ofmarcas">Cargar desde Excel de zonas</button></div>';
-  var main='<p class="small muted">'+nf(lista.length)+' ofertas'+(lista.length>OFN?' (se muestran '+OFN+')':'')+'</p>'+lista.slice(0,OFN).map(function(k){
-    var c=S.ofr[k], t=ofCatTxt(k), ciu=CIUDADES.map(function(ci){ var d=desgloseDe(k,ci.co); return ci.nombre.slice(0,3).toUpperCase()+' '+(d.v===true?'✔':d.v===false?'✖':'·'); }).join(' · ');
-    return '<button class="task" data-act="ofabrir" data-k="'+esc(k)+'"><div class="tt"><b class="mono">'+esc(k)+'</b><span class="chip '+(t==="virtual"?"st-ok":t==="no"?"":"st-nov")+'">'+(t==="virtual"?"Virtual":t==="no"?"No virtual":"Sin categorizar")+'</span></div><div class="sub">'+esc(ofDesc(k))+'</div><div class="mini"><span class="chip">'+(c?'✔ '+c.comps.length+' componentes':'✖ sin composición')+'</span></div><div class="small muted" style="margin-top:4px">Desglosa: '+ciu+'</div></button>'; }).join("")+
-    (lista.length>OFN?'<button class="btn ghost block" data-act="ofmas">Ver 150 más</button>':'')+(lista.length?'':'<div class="empty">No hay ofertas con este filtro.</div>');
+  var main='<p class="small muted">'+nf(lista.length)+' ofertas'+(lista.length>OFN?' (se muestran '+OFN+')':'')+' · Edita directo en la tabla: categoría, excepción por ciudad y descripción se guardan al cambiarlas; «▾ componentes» abre la composición (referencia y cantidad) para editarla. Vale para las 5 ciudades.</p>'+
+    (lista.length?ofTablaHtml(lista.slice(0,OFN)):'<div class="empty">No hay ofertas con este filtro.</div>')+
+    (lista.length>OFN?'<button class="btn ghost block" data-act="ofmas">Ver 150 más</button>':'');
   layoutAdmin(cab,side,main); enlazarBuscador("ofq",function(x){ OF.q=x; OFN=150; });
 };
 ACT.ofmas=function(){ OFN+=150; render(); };
@@ -4257,6 +4263,105 @@ ACT.mtcalcorden=async function(){
     for(var i=0;i<pares.length;i+=200) await mzSetMany(co,pares.slice(i,i+200));
     toast("Orden calculado para "+con.length+" referencias"); render(); }
   catch(e){ toast("No se pudo calcular: "+(e.message||e),5000); }
+};
+
+/* ===== 70d_ofertas_tabla.js ===== */
+/* ====================== OFERTAS COMO TABLA EDITABLE ======================
+   Una fila por oferta: descripción, categoría (virtual / no virtual / sin categorizar), excepción por ciudad (según categoría / desglosar /
+   no desglosar) y composición (componentes con cantidad) que se abre debajo de la fila. Todo se guarda al cambiarlo y vale para las 5 ciudades.
+   Colecciones: ofertas_cat/<código>, ofertas/<código> {desc,comps:[{ref,desc,cant}]}, ofertas_desglose/<co>-<código>. */
+function ofTablaHtml(ks){
+  var cab=CIUDADES.map(function(c){ return '<th title="Excepción en '+esc(c.nombre)+'">'+esc(c.nombre.slice(0,3).toUpperCase())+'</th>'; }).join("");
+  return '<div class="mt-scroll"><table class="mt" style="min-width:1250px"><thead><tr><th class="mt-ref">Oferta</th><th>Descripción</th><th>Categoría</th>'+cab+'<th>Composición</th><th></th></tr></thead><tbody>'+ks.map(ofFilaHtml).join("")+'</tbody></table></div>'+
+    '<p class="small muted">Excepción por ciudad: «·» sigue la categoría; «Sí» desglosa y «No» no desglosa solo en esa ciudad.</p>';
+}
+function ofFilaHtml(k){
+  var t=ofCatTxt(k), c=S.ofr[k];
+  var ciu=CIUDADES.map(function(ci){ var f=(S.desg[ci.co]||{})[k], v=f===true?"SI":f===false?"NO":"";
+    return '<td style="min-width:62px"><select class="ofc" data-k="'+esc(k)+'" data-c="ciu" data-co="'+ci.co+'" title="'+esc(ci.nombre)+'"><option value=""'+(v===""?" selected":"")+'>·</option><option value="SI"'+(v==="SI"?" selected":"")+'>Sí</option><option value="NO"'+(v==="NO"?" selected":"")+'>No</option></select></td>'; }).join("");
+  return '<tr data-k="'+esc(k)+'"><td class="mt-ref mono">'+esc(k)+'</td>'+
+    '<td style="min-width:260px"><input class="ofc" data-k="'+esc(k)+'" data-c="desc" value="'+esc(ofDesc(k))+'" autocomplete="off"></td>'+
+    '<td style="min-width:130px"><select class="ofc'+(t==="sin"?' falta':'')+'" data-k="'+esc(k)+'" data-c="cat"><option value=""'+(t==="sin"?" selected":"")+'>Sin categorizar</option><option value="1"'+(t==="virtual"?" selected":"")+'>Virtual</option><option value="0"'+(t==="no"?" selected":"")+'>No virtual</option></select></td>'+ciu+
+    '<td class="mt-est of-comp">'+ofCompBtn(k)+'</td><td class="mt-est"><button class="btn ghost sm" data-act="ofabrir" data-k="'+esc(k)+'" title="Abrir en hoja / eliminar">⋯</button></td></tr>';
+}
+function ofCompBtn(k){ var c=S.ofr[k]; return '<button class="btn ghost sm" data-act="ofcomps" data-k="'+esc(k)+'">▾ '+(c?c.comps.length+(c.comps.length===1?' componente':' componentes'):'<span style="color:#c0392b">sin composición</span>')+'</button>'; }
+function ofRefOk(r){ r=String(r||"").trim(); if(!r) return ""; if(S.mae[r]) return r; var u=r.toUpperCase(); if(S.mae[u]) return u; if(/^\d{1,5}$/.test(r)){ var p=("000000"+r).slice(-6); if(S.mae[p]) return p; } return r; }
+function ofCompRowHtml(r){
+  var m=S.mae[r.ref]||{};
+  return '<div class="ofcr row" style="margin-bottom:4px"><input class="ofcc grow" data-c="ref" placeholder="Referencia del componente" value="'+esc(r.ref||"")+'" autocomplete="off" style="max-width:170px"><input class="ofcc" data-c="cant" placeholder="Cant." value="'+esc(r.cant||"")+'" inputmode="decimal" style="max-width:80px"><span class="small muted ofcd grow">'+esc(r.ref?(m.d||r.desc||"(no está en el maestro)"):"")+'</span><button class="btn ghost sm" data-act="ofcdel" type="button">✕</button></div>';
+}
+ACT.ofcomps=function(el,d){
+  var k=d("k"), tr=el.closest("tr"), nx=tr&&tr.nextElementSibling;
+  if(nx&&nx.classList.contains("ofsub")){ nx.remove(); return; }
+  var s=document.createElement("tr"); s.className="ofsub"; s.setAttribute("data-sub",k);
+  var comps=(S.ofr[k]&&S.ofr[k].comps)||[];
+  s.innerHTML='<td colspan="'+(CIUDADES.length+5)+'" style="background:#faf7ef;padding:8px 12px"><b class="small">Composición de '+esc(k)+'</b>'+(comps.length?'':' <span class="small" style="color:#c0392b">· sin composición: agrega los componentes para poder desglosarla</span>')+'<div class="ofcl" style="margin-top:6px">'+comps.map(ofCompRowHtml).join("")+'</div><button class="btn ghost sm" data-act="ofcadd" data-k="'+esc(k)+'" type="button">+ Agregar componente</button></td>';
+  tr.parentNode.insertBefore(s,tr.nextSibling);
+};
+ACT.ofcadd=function(el){ var l=el.closest("td").querySelector(".ofcl"), t=document.createElement("div"); t.innerHTML=ofCompRowHtml({ref:"",cant:1}); l.appendChild(t.firstChild); var i=l.querySelectorAll('input[data-c="ref"]'); i[i.length-1].focus(); };
+ACT.ofcdel=function(el){ var sub=el.closest(".ofsub"), r=el.closest(".ofcr"); if(r) r.remove(); if(sub) ofGuardarComps(sub); };
+
+var OF_Q=Promise.resolve();
+async function ofGuardarCat(k,cambios){
+  var o=Object.assign({},S.cat[k]||{},{codigo:k},cambios,{actualizadoEn:ahora(),actualizadoPor:S.me.id});
+  if(o.virtual===undefined) o.virtual=null; if(!o.desc) o.desc=ofDesc(k);
+  await DB.set("ofertas_cat",k,o); S.cat[k]=o;
+}
+async function ofGuardarCelda(el){
+  var k=el.getAttribute("data-k"), c=el.getAttribute("data-c"), tr=el.closest("tr");
+  var volver=function(){ if(c==="desc") el.value=ofDesc(k); else if(c==="cat"){ var t=ofCatTxt(k); el.value=t==="virtual"?"1":t==="no"?"0":""; } else if(c==="ciu"){ var f=(S.desg[el.getAttribute("data-co")]||{})[k]; el.value=f===true?"SI":f===false?"NO":""; } };
+  try{
+    if(c==="desc"){ var v=el.value.trim(); if(v===ofDesc(k)) return; await ofGuardarCat(k,{desc:v}); }
+    else if(c==="cat"){ var vv=el.value; await ofGuardarCat(k,{virtual:vv===""?null:vv==="1"}); el.classList.toggle("falta",vv===""); }
+    else if(c==="ciu"){
+      var co=el.getAttribute("data-co"), id=co+"-"+k, prev=(S.desg[co]||{})[k], val=el.value;
+      if(val===""){ if(prev!==undefined){ await DB.del("ofertas_desglose",id); delete S.desg[co][k]; } }
+      else { await DB.set("ofertas_desglose",id,{co:co,oferta:k,desglosar:val==="SI",actualizadoEn:ahora()}); (S.desg[co]=S.desg[co]||{})[k]=(val==="SI"); }
+    }
+    el.classList.add("ok"); setTimeout(function(){ el.classList.remove("ok"); },1000);
+  }catch(e){ volver(); el.classList.add("err"); setTimeout(function(){ el.classList.remove("err"); },1200); toast("No se pudo guardar: "+(e.message||e),4500); }
+}
+/* guarda la composición completa de la oferta desde las filas visibles; las filas sin referencia se ignoran */
+async function ofGuardarComps(sub){
+  var k=sub.getAttribute("data-sub"), comps=[], err="";
+  sub.querySelectorAll(".ofcr").forEach(function(r){
+    var inR=r.querySelector('[data-c="ref"]'), inQ=r.querySelector('[data-c="cant"]'), raw=inR.value.trim(); if(!raw) return;
+    var ref=ofRefOk(raw), q=parseFloat(String(inQ.value).replace(",","."));
+    if(ref===k){ err="Una oferta no puede ser componente de sí misma"; inR.classList.add("err"); return; }
+    if(!(q>0)||!/^[0-9]*[.,]?[0-9]+$/.test(String(inQ.value).trim())){ err="Cada componente necesita una cantidad mayor que 0"; inQ.classList.add("err"); return; }
+    inR.classList.remove("err"); inQ.classList.remove("err"); if(ref!==raw) inR.value=ref;
+    r.querySelector(".ofcd").textContent=(S.mae[ref]&&S.mae[ref].d)||"(no está en el maestro)";
+    comps.push({ref:ref,desc:(S.mae[ref]&&S.mae[ref].d)||"",cant:q});
+  });
+  if(err){ toast(err,3500); return; }
+  var prev=JSON.stringify(((S.ofr[k]&&S.ofr[k].comps)||[]).map(function(x){ return {ref:x.ref,desc:x.desc||"",cant:x.cant}; }));
+  if(JSON.stringify(comps)===prev) return;
+  try{
+    if(comps.length){ await DB.set("ofertas",k,{desc:ofDesc(k),comps:comps}); S.ofr[k]={desc:ofDesc(k),comps:comps}; }
+    else if(S.ofr[k]){ await DB.del("ofertas",k); delete S.ofr[k]; }
+    try{ LS.set("ops_ofr",S.ofr); }catch(e){}
+    var tr=document.querySelector('tr[data-k="'+k+'"]'); if(tr){ var td=tr.querySelector(".of-comp"); if(td) td.innerHTML=ofCompBtn(k); }
+    sub.querySelectorAll(".ofcc").forEach(function(i){ i.classList.add("ok"); setTimeout(function(){ i.classList.remove("ok"); },900); });
+  }catch(e){ toast("No se pudo guardar la composición: "+(e.message||e),4500); }
+}
+document.addEventListener("change",function(e){
+  var t=e.target; if(!t||!t.classList) return;
+  if(t.classList.contains("ofc")){ if(!esAdmin()){ toast("Solo el administrador edita las ofertas"); return; } OF_Q=OF_Q.then(function(){ return ofGuardarCelda(t); }).catch(function(){}); }
+  else if(t.classList.contains("ofcc")){ if(!esAdmin()) return; var sub=t.closest(".ofsub"); if(sub) OF_Q=OF_Q.then(function(){ return ofGuardarComps(sub); }).catch(function(){}); }
+});
+document.addEventListener("keydown",function(e){
+  var t=e.target; if(!t||!t.classList||!(t.classList.contains("ofc")||t.classList.contains("ofcc"))||t.tagName==="SELECT") return;
+  if(e.key==="Enter"){ e.preventDefault(); t.blur(); }
+});
+/* categoría para toda la lista filtrada */
+ACT.ofmarcar=async function(el,d){
+  var v=d("v")==="1", ls=ofFiltradas(); if(!ls.length){ toast("No hay ofertas en la lista"); return; }
+  if(!confirm("Se marcarán "+nf(ls.length)+" ofertas como "+(v?"VIRTUALES (se desglosan en sus componentes)":"NO virtuales (se dejan como producto armado)")+" para las 5 ciudades. Las excepciones por ciudad se respetan. ¿Continuar?")) return;
+  try{ toast("Guardando…",8000);
+    var docs=ls.map(function(k){ return {id:k,datos:Object.assign({},S.cat[k]||{},{codigo:k,desc:ofDesc(k),virtual:v,actualizadoEn:ahora(),actualizadoPor:S.me.id})}; });
+    for(var i=0;i<docs.length;i+=200) await DB.setMany("ofertas_cat",docs.slice(i,i+200));
+    docs.forEach(function(x){ S.cat[x.id]=x.datos; }); toast(nf(ls.length)+" ofertas marcadas"); render(); }
+  catch(e){ toast("No se pudo guardar: "+(e.message||e),5000); }
 };
 
 /* ===== 99_boot.js ===== */
