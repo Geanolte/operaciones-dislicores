@@ -952,14 +952,13 @@ VIEWS.home=function(){
     (puedeEnrutar()?'<button class="tile" data-act="ir" data-v="enrut"><div class="ic">⇄</div><div><b>Enrutador <i class="bobra">EN CONSTRUCCIÓN</i></b><span>Asignar los documentos separados a cada vehículo y carga antes de despachar (piloto)</span></div></button>':'')+
     '<button class="tile" data-act="ir" data-v="recibos"><div class="ic">▼</div><div><b>Recibo'+nb("recibo")+' <i class="bobra">EN CONSTRUCCIÓN</i></b><span>Descargar un vehículo contra el traslado (TCO) o la orden de compra</span></div></button>'+
     '<button class="tile" data-act="ir" data-v="ciclico"><div class="ic">↻</div><div><b>Conteo cíclico'+nb("ciclico")+' <i class="bobra">EN CONSTRUCCIÓN</i></b><span>Programación diaria de conteos y confiabilidad del inventario</span></div></button>'+
-    '<button class="tile" data-act="ir" data-v="ubic"><div class="ic">⌖</div><div><b>Ubicaciones <i class="bobra">EN CONSTRUCCIÓN</i></b><span>Mapa de la bodega: dónde está cada referencia, registrado por los auxiliares</span></div></button>'+
     '<button class="tile" data-act="irrepdesp"><div class="ic">▤</div><div><b>Reporte de despacho</b><span>Consolidado por referencia, vehículo, documento o cliente, con descarga a Excel</span></div></button>'+
     '<button class="tile" data-act="irsem"><div class="ic">◐</div><div><b>Semáforos de vencimiento</b><span>Se abre con tu mismo usuario, sin volver a ingresar</span></div></button>'+
     '</div>'+pendientesHtml()+configEscaneoHtml()+
     '<h2>Administración</h2><div class="tg">'+
     '<button class="tile" data-act="ir" data-v="vehiculos"><div class="ic">⛟</div><div><b>Vehículos</b><span>Conductor, vencimientos, capacidad y cubicación</span></div></button>'+
     '<button class="tile" data-act="ir" data-v="rutas"><div class="ic">⌖</div><div><b>Rutas por población</b><span>Qué ruta atiende cada población, para el listado de separación</span></div></button>'+
-    '<button class="tile" data-act="ir" data-v="matriz"><div class="ic">▤</div><div><b>Matriz de asignación</b><span>Qué referencias le corresponden a cada auxiliar (y, a futuro, su ubicación)</span></div></button>';
+    '<button class="tile" data-act="ir" data-v="matriz"><div class="ic">▤</div><div><b>Matriz de asignación</b><span>Qué referencias le corresponden a cada auxiliar y en qué pasillo y nivel están (incluye el levantamiento de ubicaciones)</span></div></button>';
   if(esAdmin()) h2+='<button class="tile" data-act="ir" data-v="ofertas"><div class="ic">✦</div><div><b>Ofertas</b><span>Cuáles son virtuales y se desglosan</span></div></button>'+
     '<button class="tile" data-act="ir" data-v="maestro"><div class="ic">⚙</div><div><b>Maestro de productos</b><span>Grupo, línea, empaque, peso y dimensiones</span></div></button>'+
     '<button class="tile" data-act="ir" data-v="usuarios"><div class="ic">☰</div><div><b>Usuarios y roles</b><span>Administradores, coordinadores y auxiliares</span></div></button>';
@@ -3657,7 +3656,15 @@ function histPanelHtml(){
    el código de barras, la referencia (del maestro) y la ubicación. Colección "ubicaciones", un documento por
    ciudad+referencia: {co, ref, desc, barras:[], ubs:[{u,por,pn,en}]}. Un código que no está en el maestro
    se guarda igual ("sin identificar") para que el coordinador le asigne la referencia. */
-var UB={co:"",docs:{},cargando:false,err:"",tab:"reg",q:"",ubi:LS.raw("ops_ubi")||"",solo:false,cont:true,rec:[],idx:null,idxN:-1,abiertas:{}};
+var UB={co:"",docs:{},cargando:false,err:"",tab:"reg",q:"",pas:LS.raw("ops_ubpas")||"",niv:LS.raw("ops_ubniv")||"",pos:LS.raw("ops_ubpos")||"",solo:false,cont:true,rec:[],idx:null,idxN:-1,abiertas:{},apAbierto:{}};
+/* Ubicación estructurada: pasillo (número) + nivel (número; 0 = piso, bodega sin estantería) + posición opcional → P03-N2 / P03-N2-B */
+function ubCodigo(pas,niv,pos){
+  pas=String(pas==null?"":pas).trim(); if(!/^\d+$/.test(pas)||+pas<1) return "";
+  niv=String(niv==null?"":niv).trim(); if(!/^\d+$/.test(niv)) return "";
+  pos=String(pos==null?"":pos).trim().toUpperCase().replace(/[^A-Z0-9]/g,"");
+  return "P"+("0"+(+pas)).slice(-2)+"-N"+(+niv)+(pos?"-"+pos:"");
+}
+function ubActual(){ return ubCodigo(UB.pas,UB.niv,UB.pos); }
 function ubNat(a,b){ return String(a).localeCompare(String(b),undefined,{numeric:true,sensitivity:"base"}); }
 function ubNorm(u){ return String(u==null?"":u).replace(/\s+/g," ").trim().toUpperCase(); }
 function ubIndice(){
@@ -3671,7 +3678,7 @@ function ubIndice(){
 async function cargarUbic(){
   var co=coActual(); if(UB.co!==co){ UB.docs={}; UB.rec=[]; UB.co=co; }
   UB.cargando=true; UB.err="";
-  try{ await cargarBase(false,co).catch(function(){});
+  try{ await cargarBase(false,co).catch(function(){}); await cargarMatriz(co).catch(function(){});
     var rs=await DB.list("ubicaciones",{filter:{"datos->>co":"eq."+co},all:true}), m={}; rs.forEach(function(r){ m[r.id]=r.datos||{}; }); UB.docs=m; }
   catch(e){ UB.err=e.message||"Sin conexión"; }
   UB.cargando=false; var c=cur(); if(c&&c.v==="ubic"&&!$(".sheet-bg")) render();
@@ -3679,8 +3686,8 @@ async function cargarUbic(){
 function ubId(co,ref,n){ return co+"|"+(ref||("?"+n)); }
 /* registra un código leído en la ubicación actual */
 async function ubRegistrar(code){
-  var co=coActual(), ubi=ubNorm(UB.ubi);
-  if(!ubi){ toast("Primero escribe la ubicación donde estás",3500); return false; }
+  var co=coActual(), ubi=ubActual();
+  if(!ubi){ toast("Primero escribe el pasillo y el nivel donde estás (nivel 0 = piso)",3500); return false; }
   var cod=String(code||"").trim(), n=normCod(cod); if(!n&&!cod) return false;
   var ref=ubIndice()[n]||"", m=ref?(S.mae[ref]||{}):{}, id=ubId(co,ref,n||cod);
   var d=UB.docs[id]; if(!d){ try{ var r=await DB.get("ubicaciones",id); d=r?r.datos:null; }catch(e){} }
@@ -3691,7 +3698,8 @@ async function ubRegistrar(code){
   if(guardar&&d.barras.indexOf(guardar)<0) d.barras.push(guardar);
   if(UB.solo) d.ubs=[];
   var ya=d.ubs.filter(function(x){ return x.u===ubi; })[0], nuevo=!ya;
-  if(ya){ ya.en=ahora(); ya.por=S.me.id; ya.pn=S.me.nombre; } else d.ubs.push({u:ubi,por:S.me.id,pn:S.me.nombre,en:ahora()});
+  if(ya){ ya.en=ahora(); ya.por=S.me.id; ya.pn=S.me.nombre; if(ya.pas==null){ ya.pas=+UB.pas; ya.niv=+UB.niv; ya.pos=String(UB.pos||"").toUpperCase().replace(/[^A-Z0-9]/g,""); } }
+  else d.ubs.push({u:ubi,pas:+UB.pas,niv:+UB.niv,pos:String(UB.pos||"").toUpperCase().replace(/[^A-Z0-9]/g,""),est:"prop",por:S.me.id,pn:S.me.nombre,en:ahora()});
   d.actualizadoEn=ahora();
   try{ await DB.set("ubicaciones",id,d); }catch(e){ toast("No se pudo guardar: "+(e.message||e),5000); return false; }
   UB.docs[id]=d; UB.rec.unshift({id:id,ref:ref,cod:cod,desc:d.desc,u:ubi,nuevo:nuevo,en:ahora()}); UB.rec=UB.rec.slice(0,12);
@@ -3699,8 +3707,8 @@ async function ubRegistrar(code){
   return true;
 }
 ACT.ubescan=function(){
-  if(!ubNorm(UB.ubi)){ toast("Primero escribe la ubicación donde estás",3500); var i=$("#ubU"); if(i) i.focus(); return; }
-  escanear("Ubicación "+ubNorm(UB.ubi),async function(code){
+  if(!ubActual()){ toast("Primero escribe el pasillo y el nivel donde estás (nivel 0 = piso)",3500); var i=$("#ubPas"); if(i) i.focus(); return; }
+  escanear("Ubicación "+ubActual(),async function(code){
     var ok=await ubRegistrar(code); var c=cur(); if(c&&c.v==="ubic") render();
     if(ok&&UB.cont) setTimeout(function(){ var c2=cur(); if(c2&&c2.v==="ubic"&&!$(".sheet-bg")) ACT.ubescan(); },300);
   });
@@ -3764,20 +3772,25 @@ function ubFila(k,d,u){ /* una referencia dentro de una ubicación */
 }
 VIEWS.ubic=function(){
   topbar("Ubicaciones",subtituloUsuario(),true);
-  var h=selectorCiudad("ubco")+avisoObra("Mapa de la bodega construido por los auxiliares: puede cambiar mientras se prueba.");
-  var st=ubStats();
-  h+='<div class="seg" style="margin:8px 0">'+[["reg","Registrar"],["ubi","Por ubicación"],["ref","Por referencia"]].concat(st.desc?[["sin","Sin identificar ("+st.desc+")"]]:[]).map(function(t){ return '<span class="chip btn2 '+(UB.tab===t[0]?"sel":"")+'" data-act="ubtab" data-t="'+t[0]+'">'+t[1]+'</span>'; }).join("")+'</div>';
+  var h=selectorCiudad("ubco")+avisoObra("Herramienta de levantamiento de la Matriz de asignación: lo que registren los auxiliares queda como propuesta hasta que el coordinador lo apruebe.");
+  var st=ubStats(), np=esCoord()?ubPendientes():0;
+  h+='<div class="seg" style="margin:8px 0">'+[["reg","Registrar"]].concat(esCoord()?[["aprob","Por aprobar ("+np+")"]]:[]).concat([["ubi","Por ubicación"],["ref","Por referencia"]]).concat(st.desc?[["sin","Sin identificar ("+st.desc+")"]]:[]).map(function(t){ return '<span class="chip btn2 '+(UB.tab===t[0]?"sel":"")+'" data-act="ubtab" data-t="'+t[0]+'">'+t[1]+'</span>'; }).join("")+'</div>';
   if(UB.err) h+='<div class="hint warn">'+esc(UB.err)+'</div>';
-  if(UB.tab==="reg"){
-    h+='<div class="card gold"><label class="lb" style="margin-top:0">1. Ubicación donde estás parado</label><input id="ubU" type="text" autocapitalize="characters" autocomplete="off" placeholder="Ej.: 1, A, A-01-3, PASILLO 2" value="'+esc(UB.ubi)+'" style="font-size:20px;font-weight:700">'+
-      '<p class="small muted">Escribe el código que tú definas para ese sitio. Todo lo que pistolees queda en esa ubicación hasta que la cambies.</p>'+
+  if(UB.tab==="aprob"&&esCoord()){ h+=ubAprobHtml(); app(h); return; }
+  if(UB.tab==="reg"||(UB.tab==="aprob"&&!esCoord())){
+    h+='<div class="card gold"><label class="lb" style="margin-top:0">1. Dónde estás parado</label><div class="row">'+
+      '<div class="grow"><label class="lb">Pasillo</label><input id="ubPas" type="text" inputmode="numeric" autocomplete="off" placeholder="1, 2, 3…" value="'+esc(UB.pas)+'" style="font-size:20px;font-weight:700"></div>'+
+      '<div class="grow"><label class="lb">Nivel (0 = piso)</label><input id="ubNiv" type="text" inputmode="numeric" autocomplete="off" placeholder="0, 1, 2…" value="'+esc(UB.niv)+'" style="font-size:20px;font-weight:700"></div>'+
+      '<div class="grow"><label class="lb">Posición (opcional)</label><input id="ubPos" type="text" autocapitalize="characters" autocomplete="off" placeholder="A, B…" value="'+esc(UB.pos)+'" style="font-size:20px;font-weight:700"></div></div>'+
+      '<p style="margin:8px 0 2px">Ubicación: <b id="ubCod" class="mono" style="font-size:20px">'+esc(ubActual()||"—")+'</b></p>'+
+      '<p class="small muted">Si la bodega no tiene estantería, usa nivel 0 (piso). Todo lo que pistolees queda en esa ubicación hasta que la cambies, y el coordinador lo aprueba antes de que pase a la matriz.</p>'+
       '<label class="lb">2. Pistolea o escanea los productos de ese sitio</label>'+
       '<button class="btn block" data-act="ubescan" style="font-size:18px;padding:14px">Escanear producto</button>'+
       '<div class="row" style="flex-wrap:wrap;margin-top:8px"><span class="chip btn2 '+(UB.cont?"sel":"")+'" data-act="ubcont">'+(UB.cont?"☑":"☐")+' Seguir escaneando</span><span class="chip btn2 '+(UB.solo?"sel":"")+'" data-act="ubsolo">'+(UB.solo?"☑":"☐")+' Es su única ubicación (reemplaza las anteriores)</span></div></div>';
     if(UB.rec.length) h+='<h2>Lo último que registraste</h2><div class="card">'+UB.rec.map(function(r){ return '<div class="row" style="padding:5px 0;border-top:1px solid var(--line,#e5e5e5)"><div class="grow"><b class="mono">'+esc(r.ref||"sin identificar")+'</b> <span class="small">'+esc((r.desc||"").slice(0,40))+'</span><div class="small muted">'+esc(r.cod)+' → <b>'+esc(r.u)+'</b></div></div><button class="btn ghost sm" data-act="ubquitar" data-id="'+esc(r.id)+'" data-u="'+esc(r.u)+'">Deshacer</button></div>'; }).join("")+'</div>';
     h+='<p class="small muted">'+(UB.cargando?"Cargando…":nf(st.refs)+' referencias ubicadas en '+nf(st.ubs)+' ubicaciones'+(st.desc?' · '+st.desc+' códigos sin identificar':''))+'</p>';
     app(h);
-    var u=$("#ubU"); if(u) u.oninput=function(){ UB.ubi=u.value.toUpperCase(); LS.setRaw("ops_ubi",UB.ubi); };
+    [["#ubPas","pas","ops_ubpas"],["#ubNiv","niv","ops_ubniv"],["#ubPos","pos","ops_ubpos"]].forEach(function(x){ var el=$(x[0]); if(el) el.oninput=function(){ UB[x[1]]=el.value; LS.setRaw(x[2],el.value); var c=$("#ubCod"); if(c) c.textContent=ubActual()||"—"; }; });
     return;
   }
   h+='<div class="row" style="margin:6px 0"><input type="search" id="ubq" class="grow" placeholder="Buscar ubicación, referencia, descripción o código" value="'+esc(UB.q)+'">'+(esCoord()?'<button class="btn ghost sm" data-act="ubexcel">Excel</button>':'')+'</div>';
@@ -3798,7 +3811,7 @@ VIEWS.ubic=function(){
     ks=ks.filter(function(k){ return UB.docs[k].ref; }).sort(function(a,b){ return ubNat(UB.docs[a].ref,UB.docs[b].ref); });
     if(!ks.length) h+='<div class="empty">'+(UB.cargando?"Cargando…":"Sin resultados.")+'</div>';
     h+=ks.slice(0,150).map(function(k){ var d=UB.docs[k];
-      return '<div class="card"><b class="mono">'+esc(d.ref)+'</b> <span class="small">'+esc(d.desc||"")+'</span><div class="small muted">'+esc((d.barras||[]).join(" / "))+'</div>'+(d.ubs||[]).map(function(x){ return '<div class="row" style="padding:4px 0"><span class="chip ok mono grow" style="justify-content:flex-start">'+esc(x.u)+'</span><span class="small muted">'+esc(x.pn||"")+'</span><button class="btn ghost sm" data-act="ubquitar" data-id="'+esc(k)+'" data-u="'+esc(x.u)+'">Quitar</button></div>'; }).join("")+'</div>'; }).join("")+(ks.length>150?'<p class="small muted">Se muestran 150 de '+ks.length+': afina la búsqueda.</p>':'');
+      return '<div class="card"><b class="mono">'+esc(d.ref)+'</b> <span class="small">'+esc(d.desc||"")+'</span><div class="small muted">'+esc((d.barras||[]).join(" / "))+'</div>'+(d.ubs||[]).map(function(x){ return '<div class="row" style="padding:4px 0"><span class="chip ok mono grow" style="justify-content:flex-start">'+esc(x.u)+'</span><span class="small muted">'+(x.est==="ok"?"✔ aprobada":"⏳ por aprobar")+' · '+esc(x.pn||"")+'</span><button class="btn ghost sm" data-act="ubquitar" data-id="'+esc(k)+'" data-u="'+esc(x.u)+'">Quitar</button></div>'; }).join("")+'</div>'; }).join("")+(ks.length>150?'<p class="small muted">Se muestran 150 de '+ks.length+': afina la búsqueda.</p>':'');
   } else {
     ks=ks.filter(function(k){ return !UB.docs[k].ref; });
     h+='<div class="hint">Códigos que no están en el maestro. '+(esCoord()?'Asígnales la referencia correcta o quítalos.':'El coordinador los identificará.')+'</div>';
@@ -3807,6 +3820,80 @@ VIEWS.ubic=function(){
   }
   app(h);
   enlazarBuscador("ubq",function(v){ UB.q=v; });
+};
+
+/* ===== 67b_ubic_aprob.js ===== */
+/* ====================== UBICACIONES → MATRIZ: aprobación del coordinador ======================
+   Lo que levantan los auxiliares queda como PROPUESTA (est distinto de "ok"). El coordinador aprueba por colaborador, en bloque,
+   con excepciones: las propuestas con alerta (código sin identificar, sin pasillo/nivel, referencia en dos ubicaciones,
+   la matriz ya trae otra ubicación) NO se aprueban solas: se revisan una por una (principal, secundaria o rechazar).
+   Al aprobar se escribe en la matriz de la ciudad: pasillo, nivel, posicion, ubicacion (código) y ubicSec (secundarias). */
+function ubItems(){
+  var M=S.matriz[UB.co]||{}, por={};
+  Object.keys(UB.docs).forEach(function(id){
+    var d=UB.docs[id], pend=(d.ubs||[]).filter(function(x){ return x.est!=="ok"; }), dist={}; pend.forEach(function(x){ dist[x.u]=1; });
+    pend.forEach(function(x){
+      var al=[]; if(!d.ref) al.push("código sin identificar"); if(!(x.pas>0)||x.niv==null||isNaN(x.niv)) al.push("sin pasillo y nivel");
+      if(Object.keys(dist).length>1) al.push("en "+Object.keys(dist).length+" ubicaciones por aprobar");
+      var m=d.ref?M[d.ref]:null; if(m&&m.pasillo!==""&&m.pasillo!=null&&m.ubicacion&&m.ubicacion!==x.u) al.push("la matriz ya dice "+m.ubicacion);
+      var p=x.por||"?"; (por[p]=por[p]||{id:p,nombre:x.pn||(typeof nombreDe==="function"&&nombreDe(p))||p,items:[]}).items.push({id:id,d:d,x:x,al:al});
+    });
+  });
+  return por;
+}
+function ubPendientes(){ var n=0, por=ubItems(); Object.keys(por).forEach(function(p){ n+=por[p].items.length; }); return n; }
+function ubAprobHtml(){
+  var por=ubItems(), ids=Object.keys(por).sort(function(a,b){ return String(por[a].nombre).localeCompare(String(por[b].nombre)); });
+  var h='<div class="hint">Lo levantado por cada auxiliar queda aquí como <b>propuesta</b>. Aprueba por colaborador: se pasa a la matriz todo lo que no tenga alerta. Las propuestas con alerta se revisan una por una.</div>';
+  if(!ids.length) return h+'<div class="empty">'+(UB.cargando?"Cargando…":"No hay propuestas por aprobar.")+'</div>';
+  ids.forEach(function(p){
+    var g=por[p], ok=g.items.filter(function(i){ return !i.al.length; }).length, abierto=UB.apAbierto[p];
+    h+='<div class="card"><div class="row" data-act="apabrir" data-p="'+esc(p)+'" style="cursor:pointer"><b class="grow">'+esc(g.nombre)+'</b><span class="chip">'+g.items.length+' propuestas</span>'+(g.items.length-ok?'<span class="chip st-nov">'+(g.items.length-ok)+' con alerta</span>':'')+'<span>'+(abierto?'▴':'▾')+'</span></div>'+
+      '<div class="row" style="margin-top:6px;flex-wrap:wrap"><button class="btn gold sm" data-act="apbloque" data-p="'+esc(p)+'" '+(ok?'':'disabled')+'>Aprobar las '+ok+' sin alerta</button></div>';
+    if(abierto) h+=g.items.sort(function(a,b){ return (b.al.length-a.al.length)||ubNat(a.d.ref||"~",b.d.ref||"~"); }).slice(0,200).map(function(i){
+      return '<div style="padding:6px 0;border-top:1px solid var(--line,#e5e5e5)"><div class="row"><div class="grow"><b class="mono">'+esc(i.d.ref||(i.d.barras||[])[0]||"sin identificar")+'</b> <span class="small">'+esc((i.d.desc||"").slice(0,44))+'</span><div class="small muted">→ <b>'+esc(i.x.u)+'</b></div></div></div>'+
+        (i.al.length?'<div class="mini">'+i.al.map(function(a){ return '<span class="chip st-nov">'+esc(a)+'</span>'; }).join("")+'</div>':'')+
+        '<div class="row" style="margin-top:4px;flex-wrap:wrap">'+(i.d.ref&&i.x.pas>0?'<button class="btn gold sm" data-act="apitem" data-id="'+esc(i.id)+'" data-u="'+esc(i.x.u)+'" data-c="p">Aprobar como principal</button>'+(i.al.length?'<button class="btn ghost sm" data-act="apitem" data-id="'+esc(i.id)+'" data-u="'+esc(i.x.u)+'" data-c="s">Como secundaria</button>':''):'')+(!i.d.ref&&esCoord()?'<button class="btn ghost sm" data-act="ubasignar" data-id="'+esc(i.id)+'">Asignar referencia</button>':'')+'<button class="btn ghost sm" style="color:#c0392b;border-color:#c0392b" data-act="aprech" data-id="'+esc(i.id)+'" data-u="'+esc(i.x.u)+'">Rechazar</button></div></div>'; }).join("");
+    h+='</div>';
+  });
+  return h;
+}
+ACT.apabrir=function(el,d){ var p=d("p"); UB.apAbierto[p]=!UB.apAbierto[p]; render(); };
+/* cambios que se escriben en la matriz al aprobar una propuesta */
+function ubCambiosMatriz(d,x,como,m){
+  m=m||{};
+  if(como==="s"){ return {ubicSec:(m.ubicSec||[]).filter(function(c){ return c!==x.u; }).concat([x.u])}; }
+  var c={pasillo:x.pas,nivel:x.niv,posicion:x.pos||"",ubicacion:x.u};
+  if(m.pasillo!==""&&m.pasillo!=null&&m.ubicacion&&m.ubicacion!==x.u) c.ubicSec=(m.ubicSec||[]).filter(function(y){ return y!==x.u&&y!==m.ubicacion; }).concat([m.ubicacion]); /* la principal anterior pasa a secundaria */
+  else if((m.ubicSec||[]).indexOf(x.u)>=0) c.ubicSec=m.ubicSec.filter(function(y){ return y!==x.u; });
+  return c;
+}
+async function ubAprobarLote(lista,como){
+  var co=UB.co, M=S.matriz[co]||(S.matriz[co]={}), pares=[], docs={}, hecho=0;
+  lista.forEach(function(i){ var m=Object.assign({},M[i.d.ref]||{}); pares.push({ref:i.d.ref,cambios:ubCambiosMatriz(i.d,i.x,como,m)}); });
+  await mzSetMany(co,pares);
+  lista.forEach(function(i){ var x=(UB.docs[i.id].ubs||[]).filter(function(y){ return y.u===i.x.u; })[0]; if(x){ x.est="ok"; x.apPor=S.me.id; x.apEn=ahora(); docs[i.id]=UB.docs[i.id]; hecho++; } });
+  await DB.setMany("ubicaciones",Object.keys(docs).map(function(id){ return {id:id,datos:docs[id]}; }));
+  return hecho;
+}
+ACT.apbloque=async function(el,d){
+  var g=ubItems()[d("p")]; if(!g) return; var ok=g.items.filter(function(i){ return !i.al.length; });
+  if(!ok.length){ toast("No hay propuestas sin alerta"); return; }
+  if(!confirm("Se aprobarán "+ok.length+" ubicaciones de "+g.nombre+" y pasarán a la matriz de "+((ciudadPorCo(UB.co)||{}).nombre||UB.co)+". Las "+(g.items.length-ok.length)+" con alerta se quedan por revisar. ¿Continuar?")) return;
+  try{ toast("Aprobando…",6000); var n=await ubAprobarLote(ok,"p"); toast(n+" ubicaciones aprobadas y pasadas a la matriz"); }catch(e){ toast("No se pudo aprobar: "+(e.message||e),5000); }
+  render();
+};
+ACT.apitem=async function(el,d){
+  var it=null, por=ubItems(); Object.keys(por).forEach(function(p){ por[p].items.forEach(function(i){ if(i.id===d("id")&&i.x.u===d("u")) it=i; }); }); if(!it) return;
+  try{ await ubAprobarLote([it],d("c")); toast(d("c")==="s"?"Aprobada como secundaria":"Aprobada como principal"); }catch(e){ toast("No se pudo aprobar: "+(e.message||e),5000); }
+  render();
+};
+ACT.aprech=async function(el,d){
+  var id=d("id"), u=d("u"), doc=UB.docs[id]; if(!doc) return;
+  try{ doc.ubs=doc.ubs.filter(function(x){ return x.u!==u; });
+    if(!doc.ubs.length){ await DB.del("ubicaciones",id); delete UB.docs[id]; } else await DB.set("ubicaciones",id,doc);
+    toast("Propuesta rechazada"); }catch(e){ toast("No se pudo rechazar: "+(e.message||e),5000); }
+  render();
 };
 
 /* ===== 70_admin_panel.js ===== */
@@ -4094,6 +4181,83 @@ document.addEventListener("keydown",function(e){
     t.blur(); if(nx){ var n=nx.querySelector('input[data-c="'+c+'"]'); if(n){ n.focus(); try{ n.select(); }catch(x){} } }
   } else if(e.key==="Escape"){ var k=t.getAttribute("data-k"), c2=t.getAttribute("data-c"); t.value=mcNz((S.mae[k]||{})[c2]); t.blur(); }
 });
+
+/* ===== 70c_matriz_tabla.js ===== */
+/* ====================== MATRIZ DE ASIGNACIÓN COMO TABLA EDITABLE ======================
+   Una fila por referencia: auxiliar, pasillo, nivel (0 = piso), posición y orden de recorrido, editables en la misma tabla.
+   Cada celda se guarda sola (DB.patch del campo) en matrices/<C.O.>/lineas, la misma que usan Alistamiento y Semáforos.
+   Pasillo + nivel + posición generan el código de ubicación (P03-N2-B), que se guarda en el campo «ubicacion».
+   El orden de recorrido se puede calcular solo desde pasillo y nivel. */
+function mzNum(v){ return v===""||v==null?"":String(v); }
+async function mzSetMany(co,pares){
+  var M=S.matriz[co]=S.matriz[co]||{};
+  var docs=pares.map(function(p){ var prev=M[p.ref]||{}; return {id:p.ref,datos:Object.assign({referencia:p.ref,descItem:prev.descItem||(S.mae[p.ref]&&S.mae[p.ref].d)||"",zona:"",ubicacion:"",secuencia:0,auxiliarId:""},prev,p.cambios,{actualizadoEn:ahora(),actualizadoPor:S.me.id})}; });
+  await DB.setMany("matrices/"+co+"/lineas",docs); docs.forEach(function(n){ M[n.id]=n.datos; });
+}
+function mzFilaHtml(co,k){
+  var m=(S.matriz[co]||{})[k]||{}, virt=esVirtual(k), sec=(m.ubicSec||[]);
+  var num=function(c,w){ return '<td style="min-width:'+w+'px"><input class="mzc" data-k="'+esc(k)+'" data-c="'+c+'" value="'+esc(mzNum(m[c]))+'" inputmode="numeric" autocomplete="off"></td>'; };
+  return '<tr data-k="'+esc(k)+'"><td class="mt-ref mono">'+esc(k)+'</td><td style="min-width:200px;font-size:12px">'+esc((m.descItem||(S.mae[k]&&S.mae[k].d)||"(sin descripción)").slice(0,60))+'</td>'+
+    '<td style="min-width:160px"><select class="mzc'+(!m.auxiliarId&&!virt?' falta':'')+'" data-k="'+esc(k)+'" data-c="auxiliarId">'+selAux(co,m.auxiliarId||"")+'</select></td>'+
+    num("pasillo",64)+num("nivel",64)+'<td style="min-width:70px"><input class="mzc" data-k="'+esc(k)+'" data-c="posicion" value="'+esc(m.posicion||"")+'" autocomplete="off"></td>'+num("secuencia",80)+
+    '<td class="mt-est mz-ub">'+(m.ubicacion?'<span class="chip mono">'+esc(m.ubicacion)+'</span>':'')+(sec.length?'<span class="chip" title="'+esc(sec.join(", "))+'">+'+sec.length+' sec.</span>':'')+'</td>'+
+    '<td class="mt-est">'+((m.auxiliarId&&!virt)?'':interruptorOferta(k))+'<button class="btn ghost sm" data-act="mtabrir" data-k="'+esc(k)+'" title="Eliminar de la matriz">⋯</button></td></tr>';
+}
+function matrizListaHtml(co,lista){
+  var M=S.matriz[co]||{}, conUb=Object.keys(M).filter(function(k){ return M[k].pasillo!==""&&M[k].pasillo!=null; }).length;
+  var h='<div class="row" style="flex-wrap:wrap;margin-bottom:6px"><button class="btn ghost sm" data-act="ir" data-v="ubic">⌖ Levantar ubicaciones (RF o cámara)</button><button class="btn ghost sm" data-act="mtcalcorden">Calcular el orden desde pasillo y nivel</button></div>'+
+    '<p class="small muted">'+nf(lista.length)+' referencias'+(lista.length>MZN?' (se muestran '+MZN+')':'')+' · '+nf(conUb)+' con pasillo y nivel · Edita directo en la tabla: se guarda al salir de la celda o con Enter. Nivel 0 = piso (bodega sin estantería).</p>';
+  if(lista.length) h+='<div class="mt-scroll"><table class="mt" style="min-width:1100px"><thead><tr><th class="mt-ref">Referencia</th><th>Descripción</th><th>Auxiliar</th><th>Pasillo</th><th>Nivel (0=piso)</th><th>Posición</th><th>Orden</th><th>Ubicación</th><th></th></tr></thead><tbody>'+lista.slice(0,MZN).map(function(k){ return mzFilaHtml(co,k); }).join("")+'</tbody></table></div>';
+  else h+='<div class="empty">No hay referencias con este filtro.</div>';
+  if(lista.length>MZN) h+='<button class="btn ghost block" data-act="mtmas">Ver '+Math.min(100,lista.length-MZN)+' más</button>';
+  return h;
+}
+var MZ_Q=Promise.resolve();
+async function mzGuardar(el){
+  var co=coActual(), k=el.getAttribute("data-k"), c=el.getAttribute("data-c"), M=S.matriz[co]||{}, m=M[k]; if(!m) return;
+  var raw=String(el.value||"").trim(), v, prev=m[c];
+  var volver=function(){ if(el.tagName==="SELECT") el.value=m.auxiliarId||""; else el.value=mzNum(prev); };
+  if(c==="auxiliarId") v=raw;
+  else if(c==="posicion") v=raw.toUpperCase().replace(/[^A-Z0-9]/g,"");
+  else { if(raw==="") v=(c==="secuencia"?0:""); else if(!/^\d+$/.test(raw)||(c==="pasillo"&&+raw<1)){ el.classList.add("err"); toast(c==="pasillo"?"El pasillo es un número desde 1":"Escribe un número entero (0 o más)",3500); setTimeout(function(){ el.classList.remove("err"); volver(); },900); return; } else v=+raw; }
+  if(String(v==null?"":v)===String(prev==null?"":prev)||(v===""&&prev==null)){ if(c!=="auxiliarId") el.value=mzNum(v); return; }
+  var cambios={}; cambios[c]=v;
+  if(c==="pasillo"||c==="nivel"||c==="posicion"){
+    var p2=Object.assign({},m,cambios), cod=ubCodigo(p2.pasillo,p2.nivel,p2.posicion);
+    if(cod) cambios.ubicacion=cod; else if((p2.pasillo===""||p2.pasillo==null)&&(p2.nivel===""||p2.nivel==null)&&!p2.posicion) cambios.ubicacion="";
+  }
+  cambios.actualizadoEn=ahora(); cambios.actualizadoPor=S.me.id;
+  try{
+    await DB.patch("matrices/"+co+"/lineas",k,cambios); M[k]=Object.assign({},M[k],cambios);
+    el.classList.remove("falta","err"); el.classList.add("ok"); setTimeout(function(){ el.classList.remove("ok"); },1100);
+    var tr=el.closest("tr"); if(tr){ var u=tr.querySelector(".mz-ub"); if(u){ var mm=M[k], sec=mm.ubicSec||[]; u.innerHTML=(mm.ubicacion?'<span class="chip mono">'+esc(mm.ubicacion)+'</span>':'')+(sec.length?'<span class="chip">+'+sec.length+' sec.</span>':''); }
+      var s=tr.querySelector('select[data-c="auxiliarId"]'); if(s) s.classList.toggle("falta",!M[k].auxiliarId&&!esVirtual(k)); }
+  }catch(e){ volver(); el.classList.add("err"); setTimeout(function(){ el.classList.remove("err"); },1200); toast("No se pudo guardar: "+(e.message||e),4500); }
+}
+document.addEventListener("change",function(e){
+  var t=e.target; if(!t||!t.classList||!t.classList.contains("mzc")) return;
+  if(!esCoord()){ toast("Solo el coordinador edita la matriz"); return; }
+  MZ_Q=MZ_Q.then(function(){ return mzGuardar(t); }).catch(function(){});
+});
+document.addEventListener("keydown",function(e){
+  var t=e.target; if(!t||!t.classList||!t.classList.contains("mzc")||t.tagName==="SELECT") return;
+  if(e.key==="Enter"){ e.preventDefault(); var tr=t.closest("tr"), nx=tr&&tr.nextElementSibling, c=t.getAttribute("data-c"); t.blur(); if(nx){ var n=nx.querySelector('[data-c="'+c+'"]'); if(n){ n.focus(); try{ n.select(); }catch(x){} } } }
+  else if(e.key==="Escape"){ var m=(S.matriz[coActual()]||{})[t.getAttribute("data-k")]||{}; t.value=mzNum(m[t.getAttribute("data-c")]); t.blur(); }
+});
+/* Orden de recorrido: pasillo, nivel y posición ascendentes. Las que no tienen pasillo pasan al final (999). */
+ACT.mtcalcorden=async function(){
+  if(!esCoord()) return;
+  var co=coActual(), M=S.matriz[co]||{}, ks=Object.keys(M).filter(function(k){ return !esVirtual(k); });
+  var con=ks.filter(function(k){ return M[k].pasillo!==""&&M[k].pasillo!=null; }), sin=ks.length-con.length;
+  if(!con.length){ toast("Todavía no hay referencias con pasillo y nivel"); return; }
+  con.sort(function(a,b){ var x=M[a], y=M[b]; return ((+x.pasillo)-(+y.pasillo))||((+x.nivel||0)-(+y.nivel||0))||ubNat(x.posicion||"",y.posicion||"")||ordenRef(a,b); });
+  if(!confirm("Se calculará el orden de recorrido de "+con.length+" referencias con ubicación (pasillo, nivel y posición, de menor a mayor)."+(sin?" Las "+sin+" sin ubicación pasan al final (999).":"")+"\n\nAlistamiento y Semáforos usarán este orden. ¿Continuar?")) return;
+  try{ toast("Calculando…",8000);
+    var pares=con.map(function(k,i){ return {ref:k,cambios:{secuencia:i+1}}; }).concat(ks.filter(function(k){ return con.indexOf(k)<0; }).map(function(k){ return {ref:k,cambios:{secuencia:999}}; }));
+    for(var i=0;i<pares.length;i+=200) await mzSetMany(co,pares.slice(i,i+200));
+    toast("Orden calculado para "+con.length+" referencias"); render(); }
+  catch(e){ toast("No se pudo calcular: "+(e.message||e),5000); }
+};
 
 /* ===== 99_boot.js ===== */
 /* ---------- eventos, carga al entrar a cada pantalla, actualizacion automatica y arranque ---------- */
