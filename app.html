@@ -4256,7 +4256,7 @@ VIEWS.ubic=function(){
    Lo que levantan los auxiliares queda como PROPUESTA (est distinto de "ok"). El coordinador aprueba por colaborador, en bloque,
    con excepciones: las propuestas con alerta (código sin identificar, sin pasillo/nivel, referencia en dos ubicaciones,
    la matriz ya trae otra ubicación) NO se aprueban solas: se revisan una por una (principal, secundaria o rechazar).
-   Al aprobar se escribe en la matriz de la ciudad: pasillo, nivel, posicion, ubicacion (código) y ubicSec (secundarias). */
+   Al aprobar se escribe en la matriz de la ciudad: pasillo, nivel, posicion, ubicCodigo (código) y ubicSec (secundarias). */
 function ubItems(){
   var M=S.matriz[UB.co]||{}, por={};
   Object.keys(UB.docs).forEach(function(id){
@@ -4264,7 +4264,7 @@ function ubItems(){
     pend.forEach(function(x){
       var al=[]; if(!d.ref) al.push("código sin identificar"); if(!(x.pas>0)||x.niv==null||isNaN(x.niv)) al.push("sin pasillo y nivel");
       if(Object.keys(dist).length>1) al.push("en "+Object.keys(dist).length+" ubicaciones por aprobar");
-      var m=d.ref?M[d.ref]:null; if(m&&m.pasillo!==""&&m.pasillo!=null&&m.ubicacion&&m.ubicacion!==x.u) al.push("la matriz ya dice "+m.ubicacion);
+      var m=d.ref?M[d.ref]:null; if(m&&m.pasillo!==""&&m.pasillo!=null&&m.ubicCodigo&&m.ubicCodigo!==x.u) al.push("la matriz ya dice "+m.ubicCodigo);
       var p=x.por||"?"; (por[p]=por[p]||{id:p,nombre:x.pn||(typeof nombreDe==="function"&&nombreDe(p))||p,items:[]}).items.push({id:id,d:d,x:x,al:al});
     });
   });
@@ -4292,8 +4292,8 @@ ACT.apabrir=function(el,d){ var p=d("p"); UB.apAbierto[p]=!UB.apAbierto[p]; rend
 function ubCambiosMatriz(d,x,como,m){
   m=m||{};
   if(como==="s"){ return {ubicSec:(m.ubicSec||[]).filter(function(c){ return c!==x.u; }).concat([x.u])}; }
-  var c={pasillo:x.pas,nivel:x.niv,posicion:x.pos||"",ubicacion:x.u};
-  if(m.pasillo!==""&&m.pasillo!=null&&m.ubicacion&&m.ubicacion!==x.u) c.ubicSec=(m.ubicSec||[]).filter(function(y){ return y!==x.u&&y!==m.ubicacion; }).concat([m.ubicacion]); /* la principal anterior pasa a secundaria */
+  var c={pasillo:x.pas,nivel:x.niv,posicion:x.pos||"",ubicCodigo:x.u};
+  if(m.pasillo!==""&&m.pasillo!=null&&m.ubicCodigo&&m.ubicCodigo!==x.u) c.ubicSec=(m.ubicSec||[]).filter(function(y){ return y!==x.u&&y!==m.ubicCodigo; }).concat([m.ubicCodigo]); /* la principal anterior pasa a secundaria */
   else if((m.ubicSec||[]).indexOf(x.u)>=0) c.ubicSec=m.ubicSec.filter(function(y){ return y!==x.u; });
   return c;
 }
@@ -4614,7 +4614,7 @@ document.addEventListener("keydown",function(e){
 /* ====================== MATRIZ DE ASIGNACIÓN COMO TABLA EDITABLE ======================
    Una fila por referencia: auxiliar, pasillo, nivel (0 = piso), posición y orden de recorrido, editables en la misma tabla.
    Cada celda se guarda sola (DB.patch del campo) en matrices/<C.O.>/lineas, la misma que usan Alistamiento y Semáforos.
-   Pasillo + nivel + posición generan el código de ubicación (P03-N2-B), que se guarda en el campo «ubicacion».
+   Pasillo + nivel + posición generan el código de ubicación (P03-N2-B), que se guarda en «ubicCodigo». El campo «ubicacion» NO se toca: Semáforos lo usa como número de orden de recorrido.
    El orden de recorrido se puede calcular solo desde pasillo y nivel. */
 function mzNum(v){ return v===""||v==null?"":String(v); }
 async function mzSetMany(co,pares){
@@ -4628,12 +4628,12 @@ function mzFilaHtml(co,k){
   return '<tr data-k="'+esc(k)+'"><td class="mt-ref mono">'+esc(k)+'</td><td style="min-width:200px;font-size:12px">'+esc((m.descItem||(S.mae[k]&&S.mae[k].d)||"(sin descripción)").slice(0,60))+'</td>'+
     '<td style="min-width:160px"><select class="mzc'+(!m.auxiliarId&&!virt?' falta':'')+'" data-k="'+esc(k)+'" data-c="auxiliarId">'+selAux(co,m.auxiliarId||"")+'</select></td>'+
     num("pasillo",64)+num("nivel",64)+'<td style="min-width:70px"><input class="mzc" data-k="'+esc(k)+'" data-c="posicion" value="'+esc(m.posicion||"")+'" autocomplete="off"></td>'+num("secuencia",80)+
-    '<td class="mt-est mz-ub">'+(m.ubicacion?'<span class="chip mono">'+esc(m.ubicacion)+'</span>':'')+(sec.length?'<span class="chip" title="'+esc(sec.join(", "))+'">+'+sec.length+' sec.</span>':'')+'</td>'+
+    '<td class="mt-est mz-ub">'+(m.ubicCodigo?'<span class="chip mono">'+esc(m.ubicCodigo)+'</span>':'')+(sec.length?'<span class="chip" title="'+esc(sec.join(", "))+'">+'+sec.length+' sec.</span>':'')+'</td>'+
     '<td class="mt-est">'+((m.auxiliarId&&!virt)?'':interruptorOferta(k))+'<button class="btn ghost sm" data-act="mtabrir" data-k="'+esc(k)+'" title="Eliminar de la matriz">⋯</button></td></tr>';
 }
 function matrizListaHtml(co,lista){
   var M=S.matriz[co]||{}, conUb=Object.keys(M).filter(function(k){ return M[k].pasillo!==""&&M[k].pasillo!=null; }).length;
-  var h='<div class="row" style="flex-wrap:wrap;margin-bottom:6px"><button class="btn ghost sm" data-act="ir" data-v="ubic">⌖ Levantar ubicaciones (RF o cámara)</button><button class="btn ghost sm" data-act="mtcalcorden">Calcular el orden desde pasillo y nivel</button></div>'+
+  var malas=mzMalas(co).length, h=(malas?'<div class="hint warn" style="margin-bottom:8px"><b>'+malas+' referencias tienen un código (P03-N2) en el campo de orden que usa Semáforos.</b> Repáralas para que su guía de recorrido funcione.<div class="sp"></div><button class="btn sm" data-act="mtreparar">Reparar ahora</button></div>':'')+'<div class="row" style="flex-wrap:wrap;margin-bottom:6px"><button class="btn ghost sm" data-act="ir" data-v="ubic">⌖ Levantar ubicaciones (RF o cámara)</button><button class="btn ghost sm" data-act="mtcalcorden">Calcular el orden desde pasillo y nivel</button></div>'+
     '<p class="small muted">'+nf(lista.length)+' referencias'+(lista.length>MZN?' (se muestran '+MZN+')':'')+' · '+nf(conUb)+' con pasillo y nivel · Edita directo en la tabla: se guarda al salir de la celda o con Enter. Nivel 0 = piso (bodega sin estantería).</p>';
   if(lista.length) h+='<div class="mt-scroll"><table class="mt" style="min-width:1100px"><thead><tr><th class="mt-ref">Referencia</th><th>Descripción</th><th>Auxiliar</th><th>Pasillo</th><th>Nivel (0=piso)</th><th>Posición</th><th>Orden</th><th>Ubicación</th><th></th></tr></thead><tbody>'+lista.slice(0,MZN).map(function(k){ return mzFilaHtml(co,k); }).join("")+'</tbody></table></div>';
   else h+='<div class="empty">No hay referencias con este filtro.</div>';
@@ -4652,13 +4652,13 @@ async function mzGuardar(el){
   var cambios={}; cambios[c]=v;
   if(c==="pasillo"||c==="nivel"||c==="posicion"){
     var p2=Object.assign({},m,cambios), cod=ubCodigo(p2.pasillo,p2.nivel,p2.posicion);
-    if(cod) cambios.ubicacion=cod; else if((p2.pasillo===""||p2.pasillo==null)&&(p2.nivel===""||p2.nivel==null)&&!p2.posicion) cambios.ubicacion="";
+    if(cod) cambios.ubicCodigo=cod; else if((p2.pasillo===""||p2.pasillo==null)&&(p2.nivel===""||p2.nivel==null)&&!p2.posicion) cambios.ubicCodigo="";
   }
   cambios.actualizadoEn=ahora(); cambios.actualizadoPor=S.me.id;
   try{
     await DB.patch("matrices/"+co+"/lineas",k,cambios); M[k]=Object.assign({},M[k],cambios);
     el.classList.remove("falta","err"); el.classList.add("ok"); setTimeout(function(){ el.classList.remove("ok"); },1100);
-    var tr=el.closest("tr"); if(tr){ var u=tr.querySelector(".mz-ub"); if(u){ var mm=M[k], sec=mm.ubicSec||[]; u.innerHTML=(mm.ubicacion?'<span class="chip mono">'+esc(mm.ubicacion)+'</span>':'')+(sec.length?'<span class="chip">+'+sec.length+' sec.</span>':''); }
+    var tr=el.closest("tr"); if(tr){ var u=tr.querySelector(".mz-ub"); if(u){ var mm=M[k], sec=mm.ubicSec||[]; u.innerHTML=(mm.ubicCodigo?'<span class="chip mono">'+esc(mm.ubicCodigo)+'</span>':'')+(sec.length?'<span class="chip">+'+sec.length+' sec.</span>':''); }
       var s=tr.querySelector('select[data-c="auxiliarId"]'); if(s) s.classList.toggle("falta",!M[k].auxiliarId&&!esVirtual(k)); }
   }catch(e){ volver(); el.classList.add("err"); setTimeout(function(){ el.classList.remove("err"); },1200); toast("No se pudo guardar: "+(e.message||e),4500); }
 }
@@ -4681,10 +4681,20 @@ ACT.mtcalcorden=async function(){
   con.sort(function(a,b){ var x=M[a], y=M[b]; return ((+x.pasillo)-(+y.pasillo))||((+x.nivel||0)-(+y.nivel||0))||ubNat(x.posicion||"",y.posicion||"")||ordenRef(a,b); });
   if(!confirm("Se calculará el orden de recorrido de "+con.length+" referencias con ubicación (pasillo, nivel y posición, de menor a mayor)."+(sin?" Las "+sin+" sin ubicación pasan al final (999).":"")+"\n\nAlistamiento y Semáforos usarán este orden. ¿Continuar?")) return;
   try{ toast("Calculando…",8000);
-    var pares=con.map(function(k,i){ return {ref:k,cambios:{secuencia:i+1}}; }).concat(ks.filter(function(k){ return con.indexOf(k)<0; }).map(function(k){ return {ref:k,cambios:{secuencia:999}}; }));
+    var pares=con.map(function(k,i){ return {ref:k,cambios:{secuencia:i+1,ubicacion:String(i+1)}}; }).concat(ks.filter(function(k){ return con.indexOf(k)<0; }).map(function(k){ return {ref:k,cambios:{secuencia:999}}; }));
     for(var i=0;i<pares.length;i+=200) await mzSetMany(co,pares.slice(i,i+200));
     toast("Orden calculado para "+con.length+" referencias"); render(); }
   catch(e){ toast("No se pudo calcular: "+(e.message||e),5000); }
+};
+
+/* ---- reparación: «ubicacion» es el número de orden que usa Semáforos. Si una edición anterior dejó ahí un código (P03-N2), se mueve a «ubicCodigo» ---- */
+function mzMalas(co){ var M=S.matriz[co]||{}; return Object.keys(M).filter(function(k){ return /^P\d+-N\d+/i.test(String(M[k].ubicacion||"")); }); }
+ACT.mtreparar=async function(){
+  var co=coActual(), M=S.matriz[co]||{}, ks=mzMalas(co); if(!ks.length){ toast("No hay nada que reparar"); return; }
+  if(!confirm("Se repararán "+ks.length+" referencias: el código de ubicación pasa a su campo propio y el campo de orden que usa Semáforos vuelve a ser un número. ¿Continuar?")) return;
+  try{ var pares=ks.map(function(k){ var m=M[k], sec=+m.secuencia; return {ref:k,cambios:{ubicCodigo:String(m.ubicacion).toUpperCase(),ubicacion:(sec>0&&sec<999)?String(sec):null}}; });
+    for(var i=0;i<pares.length;i+=200) await mzSetMany(co,pares.slice(i,i+200)); toast(ks.length+" referencias reparadas"); render(); }
+  catch(e){ toast("No se pudo reparar: "+(e.message||e),5000); }
 };
 
 /* ===== 70d_ofertas_tabla.js ===== */
