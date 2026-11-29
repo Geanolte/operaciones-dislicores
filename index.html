@@ -534,7 +534,7 @@ function colMap(hdr,alias){
   Object.keys(alias).forEach(function(k){ m[k]=-1; for(var j=0;j<h.length;j++){ if(alias[k].indexOf(h[j])>=0){ m[k]=j; break; } } });
   return m;
 }
-var A_LIN={ref:["referencia"],desc:["desc. item","descripcion","descripcion item","desc item","item resumen"],bar:["codigo barra principal","codigo barras principal","codigo de barras principal","cod ean","codigo de barras"],ue:["factor u.m. emp.","factor u.m. empaque","u.m. emp.","u.m. empaque","u.e","unidad empaque"],cant:["cantidad","cant. pedida","cant. comprom.","cant. comprometida","salidas (inv.)","cant"],bod:["bodega"],ciu:["desc. ciudad","ciudad"],pes:["001-peso individual"],ali:["001-alto individual"],ani:["001-ancho individual"],pri:["001-profundidad individual"],ale:["001-alto embalaje"],ane:["001-ancho embalaje"],pre:["001-profundidad embalaje"],grupo:["grupo shopper"],linea:["linea proveedor"],doc:["nro documento","documento","numero factura","factura"],cli:["cliente resumen factura","cliente"],tdoc:["tipo docto."]};
+var A_LIN={ref:["referencia"],desc:["desc. item","descripcion","descripcion item","desc item","item resumen"],bar:["codigo barra principal","codigo barras principal","codigo de barras principal","cod ean","codigo de barras"],ue:["factor u.m. emp.","factor u.m. empaque","u.m. emp.","u.m. empaque","u.e","unidad empaque"],cant:["cantidad","cant. pedida","cant. comprom.","cant. comprometida","salidas (inv.)","cant"],bod:["bodega"],ciu:["desc. ciudad","ciudad"],pes:["001-peso individual"],ali:["001-alto individual"],ani:["001-ancho individual"],pri:["001-profundidad individual"],ale:["001-alto embalaje"],ane:["001-ancho embalaje"],pre:["001-profundidad embalaje"],grupo:["grupo shopper"],linea:["linea proveedor"],doc:["nro documento","documento","numero factura","factura"],cli:["cliente resumen factura","cliente"],tdoc:["tipo docto."],vlin:["valor neto","valor subtotal","valor bruto","valor base","valor item","vlr neto","vlr. neto","vlr subtotal"],vdoc:["valor total","total factura","valor factura","valor documento","total documento","vlr total","valor total factura"]};
 var A_MAE={ref:["referencia"],desc:["descripcion","desc. item"],bar:["codigo de barras","codigo barra principal"],ue:["factor u.m.","factor u.m. emp."],grupo:["grupo shopper"],linea:["linea proveedor"],peso:["001-peso individual"],vi:["001-volumen individual"],ae:["001-ancho embalaje"],he:["001-alto embalaje"],pe:["001-profundidad embalaje"]};
 /* Composicion: acepta el formato de la app de picking / ERP (Referencia, Desc. Item, Referencia comp., Desc. item comp., Cantidad Requerida) y el formato de la macro */
 var A_OF={of:["codigo ofera","codigo oferta","oferta","referencia"],odesc:["descripcion oferta","descripcion de la oferta","desc. item","desc item"],comp:["codigo producto","componente","referencia comp.","referencia comp","referencia componente"],cdesc:["descripcion producto","descripcion componente","desc. item comp.","desc. item comp","desc item comp","descripcion item comp"],cant:["cantidad oferta","cant.","cant","cantidad","cantidad requerida"]};
@@ -580,7 +580,7 @@ function parseLineas(t){
     var c=parseDbl(r[m.cant]); if(!(c>0)) return;
     var doc=m.doc>=0?String(r[m.doc]||"").trim():""; if(doc){ docs[doc]=1; if(!primero) primero=doc; }
     var dm=function(a,b,c){ return (m[a]>=0&&m[b]>=0&&m[c]>=0)?(parseDbl(r[m[a]])*parseDbl(r[m[b]])*parseDbl(r[m[c]])):0; };
-    out.push({cli:m.cli>=0?nombreCliente(r[m.cli]):"",p:m.pes>=0?parseDbl(r[m.pes]):0,vi:dm("ali","ani","pri"),ve:dm("ale","ane","pre"),ref:ref,desc:m.desc>=0?descLimpia(r[m.desc],ref):"",bar:m.bar>=0?normBar(r[m.bar]):"",ue:m.ue>=0?ueDe(r[m.ue]):0,cant:c,bod:m.bod>=0?String(r[m.bod]||"").trim():"",ciu:m.ciu>=0?String(r[m.ciu]||"").trim():"",grupo:m.grupo>=0?String(r[m.grupo]||"").trim():"",linea:m.linea>=0?String(r[m.linea]||"").trim():"",doc:doc});
+    out.push({v:m.vlin>=0?parseDbl(r[m.vlin]):0,vd:m.vdoc>=0?parseDbl(r[m.vdoc]):0,cli:m.cli>=0?nombreCliente(r[m.cli]):"",p:m.pes>=0?parseDbl(r[m.pes]):0,vi:dm("ali","ani","pri"),ve:dm("ale","ane","pre"),ref:ref,desc:m.desc>=0?descLimpia(r[m.desc],ref):"",bar:m.bar>=0?normBar(r[m.bar]):"",ue:m.ue>=0?ueDe(r[m.ue]):0,cant:c,bod:m.bod>=0?String(r[m.bod]||"").trim():"",ciu:m.ciu>=0?String(r[m.ciu]||"").trim():"",grupo:m.grupo>=0?String(r[m.grupo]||"").trim():"",linea:m.linea>=0?String(r[m.linea]||"").trim():"",doc:doc});
   });
   var tipo=tipoDe(t.hdr,[primero]); out.forEach(function(l){ l.t=tipo; });
   return {lineas:out,docs:Object.keys(docs).length,cols:m,tipo:tipo,excl:excl};
@@ -998,7 +998,12 @@ async function cargarTablero(){
   var co=TB.co||coActual(); var desde=Date.now()-TB.rango*86400000;
   try{
     var f=(co&&co!=="todas")?{"datos->>co":"eq."+co}:undefined;
-    var t=await tareasDe(f); t=t.filter(function(x){ var d=x.datos; var ts=Date.parse(d.actualizadoEn||d.creadoEn||0); return d.estado!=="completada"||ts>=desde; });
+    var t=await tareasDe(f);
+    /* Vigente = orden de trabajo con alguna tarea sin cerrar. Las órdenes cerradas pasan al repositorio de 8 días (pestaña «Cerradas») */
+    var abiertas={}; t.forEach(function(x){ if(x.datos.estado!=="completada") abiertas[x.datos.sid||x.id]=1; });
+    var lim=Date.now()-8*86400000;
+    TB.cerr=t.filter(function(x){ var d=x.datos; return !abiertas[d.sid||x.id]&&d.estado==="completada"&&Date.parse(d.finalizadoEn||d.actualizadoEn||d.creadoEn||0)>=lim; });
+    t=t.filter(function(x){ return abiertas[x.datos.sid||x.id]; });
     var sem=[]; try{ sem=await semaforosAvance((co&&co!=="todas")?co:"",""); }catch(e){}
     TB.datos={tareas:t,sem:sem};
   }catch(e){ TB.err=e.message||"Sin conexión"; }
@@ -1011,7 +1016,14 @@ VIEWS.tablero=function(){
   h+='<div class="seg">'+[["todos","Todo"],["alistamiento","Alistamiento"],["despacho","Despacho"],["recibo","Recibo"],["ciclico","Cíclico"],["semaforo","Semáforos"]].map(function(m){ return '<span class="chip btn2 '+(TB.mod===m[0]?"sel":"")+'" data-act="tbmod" data-m="'+m[0]+'">'+m[1]+'</span>'; }).join("")+
     '<span class="chip btn2" data-act="refrescartb">↻ Actualizar</span></div>';
   if(TB.err) h+='<div class="hint warn">'+esc(TB.err)+'</div>';
+  h+='<div class="seg">'+[["vig","Vigentes"],["cer","Cerradas (últimos 8 días)"]].map(function(v){ return '<span class="chip btn2 '+((TB.ver||"vig")===v[0]?"sel":"")+'" data-act="tbver" data-v="'+v[0]+'">'+v[1]+'</span>'; }).join("")+'</div>';
   if(!TB.datos){ app(h+'<div class="empty">Cargando avance…</div>'); return; }
+  if(TB.ver==="cer"){
+    var q=normH(TB.q||""), cs=(TB.cerr||[]).filter(function(t){ var d=t.datos; return (TB.mod==="todos"||d.modulo===TB.mod)&&(!q||normH((d.titulo||"")+" "+(d.asignadoNombre||"")+" "+(d.fecha||"")).indexOf(q)>=0); }).sort(function(a,b){ return String(b.datos.finalizadoEn||"").localeCompare(String(a.datos.finalizadoEn||"")); });
+    h+='<input type="search" id="tbq" placeholder="Buscar por planilla, placa, auxiliar o fecha" value="'+esc(TB.q||"")+'" style="margin:8px 0"><p class="small muted">'+cs.length+' tareas cerradas en los últimos 8 días (solo lectura).</p>';
+    h+=cs.map(function(t){ var d=t.datos; return '<div class="card" style="cursor:pointer" data-act="vertarea" data-id="'+esc(t.id)+'"><div class="row"><span class="chip info">'+esc(MODULO_LABEL[d.modulo]||d.modulo)+'</span><b class="grow small">'+esc(d.titulo)+'</b>'+estadoChip("completada")+'</div><div class="small muted">'+esc(d.asignadoNombre||"Sin asignar")+' · '+esc(String(d.finalizadoEn||"").slice(0,16).replace("T"," "))+' · '+((d.ok||0)+(d.parc||0)+(d.no||0))+' de '+(d.total||0)+' referencias'+((d.parc||d.no)?' · '+(d.parc||0)+' parciales, '+(d.no||0)+' sin stock':'')+(d.obsCierre?' · con observación':'')+'</div></div>'; }).join("")||'<div class="empty">No hay tareas cerradas con este filtro.</div>';
+    app(h); enlazarBuscador("tbq",function(v){ TB.q=v; }); return;
+  }
   var tareas=TB.datos.tareas.filter(function(t){ return TB.mod==="todos"||t.datos.modulo===TB.mod; });
   var sem=(TB.mod==="todos"||TB.mod==="semaforo")?TB.datos.sem:[];
   var n={pendiente:0,en_curso:0,completada:0}, tot=0, hec=0;
@@ -1058,7 +1070,8 @@ async function abrirTarea(id,ro){
     if(d.modulo==="recibo"||d.modulo==="ciclico"){ if(!esCoord()&&d.asignadoId!==S.me.id){ toast("Esta tarea está asignada a otra persona"); return; } await rcAbrir(id,d); return; }
     if(!ro&&d.asignadoId!==S.me.id&&!libre){ toast("Esta tarea está asignada a otra persona"); return; }
     WM={}; try{ WM=await cargarMatriz(d.co,true); }catch(e){} /* la secuencia y la zona de la matriz vigente se aplican al abrir, aunque la matriz se haya cargado despues de crear la sesion */
-    W=armarW(id,d,ro); W.shared=libre&&!ro; TR={q:"",f:ro?"todas":"pend",g:""}; go("trab");
+    var solo=ro||d.estado==="completada"; /* una tarea finalizada queda en solo lectura: solo el coordinador la reabre */
+    W=armarW(id,d,solo); W.shared=libre&&!solo; TR={q:"",f:solo?"todas":"pend",g:""}; go("trab");
   }catch(e){ toast(e.message||"Sin conexión"); }
 }
 ACT.abrirtarea=function(el,d){ abrirTarea(d("id"),false); };
@@ -1090,9 +1103,11 @@ async function enviarW(){
       e=Object.keys(em).map(function(k){ return em[k]; });
       W.items.forEach(function(it){ var x=em[it.key]; it.est=x?x[1]:""; it.hecho=x?x[2]:0; it.sc=x?x[3]:0; it.uid=x?x[4]:""; });
     } else { W.items.forEach(function(i){ if(i.est) e.push([i.key,i.est,i.hecho,i.sc?1:0,S.me.id]); }); }
-    var a=avanceW(), estado=calcEstado(a.tot,a.hechas), cambios={e:e,ok:a.ok,parc:a.parc,no:a.no,estado:estado,actualizadoEn:ahora()};
+    /* Una tarea solo se cierra cuando el auxiliar pulsa «Finalizar tarea»: aunque todo esté marcado queda «en curso» y vigente */
+    var a=avanceW(), estado=calcEstado(a.tot,a.hechas); if(estado==="completada") estado="en_curso";
+    var cambios={e:e,ok:a.ok,parc:a.parc,no:a.no,estado:estado,actualizadoEn:ahora()};
     if(a.hechas>0&&!W.d.iniciadoEn){ cambios.iniciadoEn=ahora(); W.d.iniciadoEn=cambios.iniciadoEn; }
-    if(estado==="completada") cambios.finalizadoEn=ahora(); else cambios.finalizadoEn=null;
+    cambios.finalizadoEn=null;
     await DB.patch("ops_tareas",W.id,cambios); W.cambios={}; W.dirty=false;
     if(W.shared){ var c=cur(); if(c&&c.v==="trab"&&!$(".sheet-bg")) render(); }
   }catch(err){ W.dirty=true; toast("No se pudo guardar en línea. Se reintenta al marcar otra línea.",3500); }
@@ -1126,11 +1141,14 @@ VIEWS.trab=function(){
   var d=W.d, a=avanceW(), desp=d.modulo==="despacho", gf=desp?"sep":"grupo";
   topbar(d.titulo||"Tarea",(W.ro?"Solo lectura · ":"")+(d.asignadoNombre||"Sin asignar"),true);
   var grupos=uniq(W.items.map(function(i){ return i[gf]; }).filter(Boolean)).sort();
-  var h='<div class="row" style="margin:0 0 6px"><b class="grow">'+esc(MODULO_LABEL[d.modulo]||"")+' · '+esc(d.fecha||"")+'</b>'+estadoChip(calcEstado(a.tot,a.hechas))+'</div>';
+  var h='<div class="row" style="margin:0 0 6px"><b class="grow">'+esc(MODULO_LABEL[d.modulo]||"")+' · '+esc(d.fecha||"")+'</b>'+estadoChip(d.estado==="completada"?"completada":(a.hechas>0?"en_curso":"pendiente"))+'</div>';
+  if(d.estado==="completada"&&d.obsCierre) h+='<div class="hint warn" style="margin-bottom:8px">Finalizada con '+nf(d.pendCierre||0)+' pendientes. Observación: '+esc(d.obsCierre)+'</div>';
   if(W.shared) h+='<div class="hint" style="margin-bottom:8px">Referencias sin asignar: cualquier auxiliar de la bodega puede separarlas. Busca por código o por palabras del producto; lo que marques lo ven los demás.</div>';
   h+='<div class="kpis"><div class="kpi"><b>'+a.ok+'</b><span>Completas</span></div><div class="kpi"><b>'+a.parc+'</b><span>Parciales</span></div><div class="kpi"><b>'+a.no+'</b><span>Sin stock</span></div><div class="kpi"><b>'+a.pend+'</b><span>Pendientes</span></div></div>';
   h+='<div style="margin:10px 0">'+barra(a.tot?a.hechas/a.tot:0,true)+'</div>';
-  if(W.ro&&esCoord()){ var ops=usuariosDe(d.co,"operario"); h+='<div class="card"><label class="lb" style="margin-top:0">Reasignar esta tarea a</label><div class="row"><select id="rsel" class="grow"><option value="">— Elegir auxiliar —</option>'+ops.map(function(u){ return '<option value="'+esc(u.id)+'"'+(u.id===d.asignadoId?' selected':'')+'>'+esc(u.nombre)+'</option>'; }).join("")+'</select><button class="btn sm" data-act="reasignar">Reasignar</button></div>'+(d.asignadoId?'<div class="sp"></div><button class="btn ghost sm" data-act="liberartarea" data-id="'+esc(W.id)+'">Quitar a '+esc(d.asignadoNombre||"")+' y dejar disponible</button> ':'')+'<div class="sp"></div><button class="btn ghost sm" style="color:#c0392b;border-color:#c0392b" data-act="reiniciartarea" data-id="'+esc(W.id)+'">Reiniciar desde cero</button>'+(d.modulo==="despacho"?' <button class="btn ghost sm" style="color:#c0392b;border-color:#c0392b" data-act="eliminarcargue" data-id="'+esc(W.id)+'">Eliminar el cargue</button>':'')+'</div>'; }
+  if(W.ro&&esCoord()){ var ops=usuariosDe(d.co,"operario"); h+='<div class="card"><label class="lb" style="margin-top:0">Reasignar esta tarea a</label><div class="row"><select id="rsel" class="grow"><option value="">— Elegir auxiliar —</option>'+ops.map(function(u){ return '<option value="'+esc(u.id)+'"'+(u.id===d.asignadoId?' selected':'')+'>'+esc(u.nombre)+'</option>'; }).join("")+'</select><button class="btn sm" data-act="reasignar">Reasignar</button></div>'+(d.asignadoId?'<div class="sp"></div><button class="btn ghost sm" data-act="liberartarea" data-id="'+esc(W.id)+'">Quitar a '+esc(d.asignadoNombre||"")+' y dejar disponible</button> ':'')+'<div class="sp"></div><button class="btn ghost sm" style="color:#c0392b;border-color:#c0392b" data-act="reiniciartarea" data-id="'+esc(W.id)+'">Reiniciar desde cero</button>'+(d.modulo==="despacho"?' <button class="btn ghost sm" style="color:#c0392b;border-color:#c0392b" data-act="eliminarcargue" data-id="'+esc(W.id)+'">Eliminar el cargue</button>':'')+(d.estado==="completada"?' <button class="btn ghost sm" data-act="reabrirtarea">Reabrir tarea</button>':'')+'</div>'; }
+  var finBtn=(!W.ro&&d.estado!=="completada"&&a.tot>0&&!(desp&&!W.modo))?(a.pend===0?'<div class="card gold"><b>Todo está marcado</b><p class="small muted">La tarea sigue abierta hasta que la finalices.</p><button class="btn gold block" data-act="finalizartarea">Finalizar tarea</button></div>':'<div class="row" style="margin:6px 0"><button class="btn ghost sm" data-act="finalizartarea">Finalizar con pendientes…</button></div>'):'';
+  h+=finBtn;
   if(desp&&!W.ro&&!W.modo){
     var hayF=!!(d.facturas&&d.facturas.length);
     h+='<div class="card gold"><b>¿Cómo vas a cargar este vehículo?</b><p class="small muted"><b>Consolidado:</b> una sola lista con todo lo del vehículo, empezando por las cajas.<br><b>Por factura:</b> entras a cada factura (con el nombre del cliente) y cargas sus referencias.</p><button class="btn gold block" data-act="modocargue" data-m="consolidado">Cargar consolidado</button><div class="sp"></div><button class="btn block" data-act="modocargue" data-m="factura" '+(hayF?'':'disabled')+'>Cargar por factura</button>'+(hayF?'':'<p class="small muted">Este vehículo no trae el detalle por factura.</p>')+'</div>';
@@ -1917,7 +1935,7 @@ function hojaVehiculo(placa){
   var inp=function(id,lbl,val,extra){ return '<label class="lb">'+lbl+'</label><input id="'+id+'" '+(extra||'type="text"')+' value="'+esc(val==null?"":val)+'">'; };
   var bg=abrirSheet('<h3>'+(nuevo?"Nuevo vehículo":esc(d.placa))+'</h3>'+
     (nuevo?inp("vhP","Placa (3 letras + 3 números)",""," type=\"text\" maxlength=\"7\" autocapitalize=\"characters\""):'')+
-    inp("vhNom","Nombre completo del conductor *",d.conductor)+
+    inp("vhNom","Nombre completo del conductor *",d.conductor)+inp("vhTr","Transportadora (razón social)",d.transportadora)+
     inp("vhSoat","Vencimiento del SOAT *",d.soat,' type="date"')+inp("vhTec","Vencimiento de la revisión tecnomecánica *",d.tecno,' type="date"')+inp("vhMan","Vencimiento del certificado de manipulación de alimentos *",d.manip,' type="date"')+
     '<div class="sp"></div><b>Capacidad y cubicación</b>'+AYUDA_CUBICAJE+
     inp("vhKg","Capacidad de carga en kg (tarjeta de propiedad)",d.kg||"",' type="number" inputmode="decimal" step="any"')+
@@ -1933,7 +1951,7 @@ function hojaVehiculo(placa){
   $("#vhOk",bg).onclick=async function(){
     var pl=nuevo?($("#vhP",bg).value||"").toUpperCase().replace(/[\s-]/g,""):d.placa;
     if(!plateOk(pl)){ toast("La placa debe tener 3 letras y 3 números"); return; }
-    var nd={co:co,placa:pl,conductor:($("#vhNom",bg).value||"").trim(),soat:$("#vhSoat",bg).value,tecno:$("#vhTec",bg).value,manip:$("#vhMan",bg).value,kg:num("#vhKg"),m3:num("#vhM3"),largo:num("#vhL"),ancho:num("#vhA"),alto:num("#vhH")};
+    var nd={co:co,placa:pl,conductor:($("#vhNom",bg).value||"").trim(),transportadora:($("#vhTr",bg).value||"").trim(),soat:$("#vhSoat",bg).value,tecno:$("#vhTec",bg).value,manip:$("#vhMan",bg).value,kg:num("#vhKg"),m3:num("#vhM3"),largo:num("#vhL"),ancho:num("#vhA"),alto:num("#vhH")};
     var f=faltasVeh(nd); if(f.length){ toast("Falta: "+f.join(", ")); return; }
     try{
       var doc=Object.assign({},S.veh[pl]||{},nd,{incompleto:false,actualizadoEn:ahora(),actualizadoPor:S.me.id}); delete doc.cedula;
@@ -1994,21 +2012,23 @@ VIEWS.ali=function(){
   app(h);
   var hs=$("#histsel"); if(hs) hs.onchange=ACT.histdias;
 };
-ACT.alnueva=function(){ NUEVA={}; go("nueva"); };
+ACT.alnueva=function(){ NUEVA={}; PART={sel:{}}; go("nueva"); };
 ACT.abrirses=function(el,d){ SESV={id:d("id"),cargando:true,err:"",ses:null,tareas:[]}; go("ses"); cargarSes(); };
 
 /* ---- nueva sesion: al cargar los archivos la sesion se crea sola (una por centro de operacion); los cambios se hacen despues sobre la sesion ---- */
-var NUEVA={}, EXCL=0, PART={ex:{}}; /* PART.ex: auxiliares que hoy NO alistan (no reciben el reparto de lo que la matriz no asigna) */
-ACT.partog=function(el,d){ var id=d("id"); if(PART.ex[id]) delete PART.ex[id]; else PART.ex[id]=1; render(); };
+var NUEVA={}, EXCL=0, PART={sel:{}}; /* PART.sel: auxiliares que hoy SÍ alistan (reciben el reparto de lo que la matriz no asigna); ninguno marcado por defecto */
+ACT.partog=function(el,d){ var id=d("id"); if(PART.sel[id]) delete PART.sel[id]; else PART.sel[id]=1; render(); };
 VIEWS.nueva=function(){
   topbar("Nueva sesión",subtituloUsuario(),true);
   var cop=esAdmin()?S.coSel:S.me.co, auxl=usuariosDe(cop,"operario");
-  var h='<h1>Nueva sesión</h1><div class="card"><b>¿Quiénes alistan hoy?</b><p class="small muted">Lo que la matriz no asigna a nadie se reparte en partes iguales entre los marcados. Desmarca a quien hoy no alista.</p><div class="tabs">'+(auxl.length?auxl.map(function(u){ return '<span class="chip btn2 '+(PART.ex[u.id]?"":"sel")+'" data-act="partog" data-id="'+esc(u.id)+'">'+(PART.ex[u.id]?'☐ ':'☑ ')+esc(u.nombre)+'</span>'; }).join(""):'<span class="small muted">No hay auxiliares activos en esta ciudad.</span>')+'</div></div><div class="card gold"><b>Archivos de facturas, pedidos, requisiciones o remisiones</b><p class="small muted">Cargue todos los archivos del día, sin filtrar. La app reconoce el tipo de cada uno, descarta los datos de clientes, desglosa las ofertas según la base y <b>crea la sesión de inmediato</b>, repartida según la matriz. Si el archivo trae varias ciudades, crea una sesión por cada una. Después puede ajustar lo que haga falta dentro de la sesión e imprimir el listado de separación.</p><button class="btn block" data-act="nvarchivos" '+(NUEVA.creando?'disabled':'')+'>'+(NUEVA.creando?'Creando…':'Elegir Excel (uno o varios)')+'</button></div>';
+  var h='<h1>Nueva sesión</h1><div class="card"><b>¿Quiénes alistan hoy?</b><p class="small muted">Marca a quienes hoy alistan. Lo que la matriz no asigna a nadie (o todo, si la bodega aún no tiene matriz) se reparte en partes iguales entre los marcados. No hay nadie marcado por defecto.</p>'+selPersonalHtml(auxl,PART.sel)+'</div><div class="card gold"><b>Archivos de facturas, pedidos, requisiciones o remisiones</b><p class="small muted">Cargue todos los archivos del día, sin filtrar. La app reconoce el tipo de cada uno, descarta los datos de clientes, desglosa las ofertas según la base y <b>crea la sesión de inmediato</b>, repartida según la matriz. Si el archivo trae varias ciudades, crea una sesión por cada una. Después puede ajustar lo que haga falta dentro de la sesión e imprimir el listado de separación.</p><button class="btn block" data-act="nvarchivos" '+(NUEVA.creando?'disabled':'')+'>'+(NUEVA.creando?'Creando…':'Elegir Excel (uno o varios)')+'</button></div>';
   if(NUEVA.creando) h+='<div class="empty">'+esc(NUEVA.msg||"Creando la sesión…")+'</div>';
   if(NUEVA.errores&&NUEVA.errores.length) h+='<div class="hint warn" style="margin-top:8px"><b>No se pudieron usar:</b><br>'+NUEVA.errores.map(function(e){ return '• '+esc(e); }).join("<br>")+'</div>';
-  app(h);
+  app(h); selPersonalBind($("#app"),PART.sel,auxl,null);
 };
 ACT.nvarchivos=function(){
+  var auxN=usuariosDe(esAdmin()?S.coSel:S.me.co,"operario");
+  if(!auxN.some(function(u){ return PART.sel[u.id]; })&&!confirm("No elegiste a nadie en «¿Quiénes alistan hoy?». Lo que la matriz no asigne quedará sin asignar y lo podrá tomar cualquier auxiliar.\n\n¿Crear la sesión así?")) return;
   elegirExcels(function(lista){
     var todas=[],vistos={},omit=0,detalle=[],err=[]; EXCL=0;
     lista.forEach(function(it){
@@ -2059,7 +2079,7 @@ async function crearSesiones(todas,detalle,omit,err){
 function armarSesion(raw,co,iguales){
   var lineas=raw.filter(function(l){ return !(iguales&&l.t==="REQ"); }), des=desglosar(lineas,co), dd={}; lineas.forEach(function(l){ if(l.doc) dd[l.doc]=1; });
   var items=consolidar(des.lineas), g={}, ciu={}, dl={};
-  lineas.forEach(function(l){ if(!l.doc) return; var k=String(l.doc).replace(/\s+/g,""), x=dl[k]=dl[k]||{t:l.t||"",cli:"",ciu:"",l:[]}; if(!x.cli&&l.cli) x.cli=l.cli; if(!x.ciu&&l.ciu) x.ciu=l.ciu; x.l.push([l.ref,l.desc,l.bar,l.ue,l.cant]); });
+  lineas.forEach(function(l){ if(!l.doc) return; var k=String(l.doc).replace(/\s+/g,""), x=dl[k]=dl[k]||{t:l.t||"",cli:"",ciu:"",l:[],v:0,vd:0}; if(l.v>0) x.v+=l.v; if(l.vd>x.vd) x.vd=l.vd; if(!x.cli&&l.cli) x.cli=l.cli; if(!x.ciu&&l.ciu) x.ciu=l.ciu; x.l.push([l.ref,l.desc,l.bar,l.ue,l.cant]); });
   lineas.forEach(function(l){ var k=l.ciu||"SIN CIUDAD"; (g[k]=g[k]||[]).push(l); });
   Object.keys(g).forEach(function(k){ ciu[k]=consolidar(desglosar(g[k],co).lineas).map(function(x){ return [x.ref,x.total]; }); });
   return {co:co,des:des,items:items,docs:Object.keys(dd).length,unid:items.reduce(function(s,x){ return s+x.total; },0),ciu:ciu,dl:dl,bod:(lineas.filter(function(l){ return l.bod; })[0]||{}).bod||""};
@@ -2067,7 +2087,7 @@ function armarSesion(raw,co,iguales){
 async function crearSesionDe(N,detalle){
   var M=await cargarMatriz(N.co), rep=repartirPorMatriz(N.items,M,N.co), co=N.co, ciudad=(ciudadPorCo(co)||{nombre:co}).nombre;
   /* Lo que la matriz no asigna se reparte equitativamente entre los auxiliares activos del C.O. (el que va con menos referencias recibe primero) */
-  var auxs=usuariosDe(co,"operario").filter(function(u){ return !PART.ex[u.id]; });
+  var auxs=usuariosDe(co,"operario").filter(function(u){ return PART.sel[u.id]; });
   if(rep.sin.length&&auxs.length){
     var carga0={}; auxs.forEach(function(u){ var l=rep.por[u.id]||[]; carga0[u.id]={n:l.length,u:l.reduce(function(s,x){ return s+(x.total||0); },0)}; });
     rep.sin.slice().sort(function(a,b){ return (b.total||0)-(a.total||0); }).forEach(function(it){
@@ -2084,7 +2104,7 @@ async function crearSesionDe(N,detalle){
   await DB.set("ops_sesiones",sid,{modulo:"alistamiento",co:co,ciudad:ciudad,titulo:titulo,fecha:hoy(),creadoPor:S.me.nombre,creadoPorId:S.me.id,creadoEn:ahora(),totalRefs:N.items.length,totalUnidades:N.unid,docs:N.docs,bod:N.bod,ciu:N.ciu,archivos:detalle.map(function(a){ return {n:a.n,t:a.t,l:a.l}; })});
   await DB.setMany("ops_tareas",docs);
   /* lineas por documento: Despacho las toma de aqui, sin volver a cargar los archivos */
-  try{ var dk=Object.keys(N.dl||{}); if(dk.length) await DB.setMany("ops_docs",dk.map(function(k){ return {id:k,datos:{co:co,sid:sid,t:N.dl[k].t,cli:N.dl[k].cli,ciu:N.dl[k].ciu||"",l:N.dl[k].l}}; })); }catch(e){}
+  try{ var dk=Object.keys(N.dl||{}); if(dk.length) await DB.setMany("ops_docs",dk.map(function(k){ return {id:k,datos:{co:co,sid:sid,t:N.dl[k].t,cli:N.dl[k].cli,ciu:N.dl[k].ciu||"",v:Math.round(N.dl[k].vd>0?N.dl[k].vd:(N.dl[k].v||0)),l:N.dl[k].l}}; })); }catch(e){}
   
   return {sid:sid,co:co,docs:docs.length,reg:reg};
 }
@@ -2413,7 +2433,7 @@ ACT.eliminarcargue=async function(el,d){
 
 /* ===== 62_despacho2.js ===== */
 /* ---------- Despacho (2): elegir vehiculos por placa, conciliacion con el alistamiento, listado para el conductor y reporte ---------- */
-var CON={docs:null}, SELP={}, REPD={q:"",placa:"",fecha:"",modo:"det"};
+var CON={docs:null}, SELP={}, REPD={q:"",placa:"",fecha:"",modo:"doc",transp:"",pl:""};
 
 /* Documentos de la planilla que NO se separaron en el alistamiento: error operativo, el vehiculo no se puede publicar */
 function sinAlistarDe(pl){ if(!pl||pl.revision||!CON.docs) return []; return pl.facs.filter(function(f){ return !CON.docs[f]&&!reenvDe()[f]; }); }
@@ -2593,7 +2613,7 @@ function reporteAgrupado(rs){
   var m={}; rs.forEach(function(r){ var o=m[r.ref]; if(!o) o=m[r.ref]={ref:r.ref,desc:r.desc,ue:r.ue,unid:0,docs:{},placas:{},grupo:r.grupo,linea:r.linea}; o.unid+=r.unid; o.docs[r.doc]=1; o.placas[r.placa]=1; });
   return Object.keys(m).sort(ordenRef).map(function(k){ var o=m[k], x=cajasUni(o.unid,o.ue); o.cajas=x.c; o.sueltas=x.s; o.nd=Object.keys(o.docs).length; o.np=Object.keys(o.placas).length; return o; });
 }
-ACT.irrepdesp=function(){ REPD={q:"",placa:"",fecha:"",modo:"det"}; go("repdesp"); };
+ACT.irrepdesp=function(){ REPD={q:"",placa:"",fecha:"",modo:"doc",transp:"",pl:""}; go("repdesp"); try{ traerDocs().then(function(){ var c=cur(); if(c&&c.v==="repdesp") render(); }); }catch(e){} };
 ACT.rdmodo=function(el,d){ REPD.modo=d("v"); render(); };
 ACT.rdexcel=function(){
   var rs=reporteFiltrado(); if(!rs.length){ toast("No hay filas con este filtro"); return; }
@@ -2601,13 +2621,14 @@ ACT.rdexcel=function(){
   else descargarXlsx("Reporte_despacho.xlsx","Detalle",[["Fecha","Planilla","Placa","Conductor","Documento","Cliente","Referencia","Descripcion","U.E","Cajas","Sueltas","Unidades","Grupo","Linea"]].concat(rs.map(function(r){ return [r.fecha,r.planilla,r.placa,r.conductor,r.doc,r.cliente,r.ref,r.desc,r.ue,r.cajas,r.sueltas,r.unid,r.grupo,r.linea]; })));
 };
 VIEWS.repdesp=function(){
+  if(REPD.modo==="doc") return repDocView();
   topbar("Reporte de despacho",subtituloUsuario(),true);
   var todas=filasReporte(), rs=reporteFiltrado(), placas=uniq(todas.map(function(r){ return r.placa; })).sort(), fechas=uniq(todas.map(function(r){ return r.fecha; })).sort();
   var h='<h1>Reporte de despacho</h1><p class="muted small">Consolidado de todos los vehículos de las planillas cargadas. Filtra por referencia, descripción, documento, cliente, placa o fecha, y descárgalo en Excel.</p>';
   if(!todas.length){ app(h+'<div class="empty">Aún no hay planillas con líneas cargadas. Carga las planillas en Despacho.</div>'); return; }
   h+='<label class="lb">Buscar</label><input type="search" id="rdq" placeholder="Referencia, descripción, documento, cliente…" value="'+esc(REPD.q)+'">'+
     '<div class="row" style="margin-top:8px"><div class="grow"><label class="lb">Placa</label><select id="rdp"><option value="">Todas</option>'+placas.map(function(p){ return '<option'+(REPD.placa===p?' selected':'')+'>'+esc(p)+'</option>'; }).join("")+'</select></div><div class="grow"><label class="lb">Fecha</label><select id="rdf"><option value="">Todas</option>'+fechas.map(function(f){ return '<option'+(REPD.fecha===f?' selected':'')+'>'+esc(f)+'</option>'; }).join("")+'</select></div></div>'+
-    '<div class="seg" style="margin-top:8px"><span class="chip btn2 '+(REPD.modo==="det"?"sel":"")+'" data-act="rdmodo" data-v="det">Detalle por documento</span><span class="chip btn2 '+(REPD.modo==="ref"?"sel":"")+'" data-act="rdmodo" data-v="ref">Total por referencia</span></div>';
+    '<div class="seg" style="margin-top:8px"><span class="chip btn2 '+(REPD.modo==="doc"?"sel":"")+'" data-act="rdmodo" data-v="doc">Por documento</span><span class="chip btn2 '+(REPD.modo==="det"?"sel":"")+'" data-act="rdmodo" data-v="det">Detalle por documento</span><span class="chip btn2 '+(REPD.modo==="ref"?"sel":"")+'" data-act="rdmodo" data-v="ref">Total por referencia</span></div>';
   var u=0,c=0,s=0,docs={},pls={}; rs.forEach(function(r){ u+=r.unid; c+=r.cajas; s+=r.sueltas; docs[r.doc]=1; pls[r.placa]=1; });
   h+='<div class="kpis"><div class="kpi"><b>'+nf(rs.length)+'</b><span>Filas</span></div><div class="kpi"><b>'+nf(Object.keys(docs).length)+'</b><span>Documentos</span></div><div class="kpi"><b>'+nf(Object.keys(pls).length)+'</b><span>Vehículos</span></div><div class="kpi"><b>'+nf(u)+'</b><span>Unidades</span></div></div><button class="btn gold block" data-act="rdexcel">Descargar Excel (con este filtro)</button><div class="sp"></div>';
   if(REPD.modo==="ref"){ var ag=reporteAgrupado(rs);
@@ -2700,6 +2721,83 @@ function reenvioHtml(){
   if(re.length) h+='<div class="hint" style="margin-top:6px"><b>'+re.length+' documento'+(re.length>1?'s':'')+' marcado'+(re.length>1?'s':'')+' «volver a enviar»</b>: se despachan sin exigir el alistamiento de hoy.</div>';
   return h;
 }
+
+/* ===== 62b_repdesp_docs.js ===== */
+/* ====================== REPORTE DE DESPACHO POR DOCUMENTO ======================
+   Una fila por documento: C.O., fecha, transportadora, placa, planilla, documento, cliente y valor, con subtotal de valor por planilla.
+   Lo usan coordinadores y supervisores para compartirlo (Excel) con el área comercial. La transportadora sale de Vehículos (placa → razón social).
+   El valor viene del archivo de facturas al cargarlo (columna de valor): se guarda por documento en ops_docs.v; si el archivo no la trae, queda en 0. */
+function filasReporteDocs(){
+  var cl=S.desp.clientes||{}, out=[], co=coActual();
+  planillasCalc().forEach(function(c){ var pl=c.pl, vv=S.veh[pl.placa]||{};
+    pl.facs.forEach(function(f){ out.push({co:pl.co||co,fecha:pl.fecha,transp:vv.transportadora||"",placa:pl.placa,planilla:etiquetaPl(pl),doc:f,cliente:cl[f]||"",valor:((CON.docs||{})[f]||{}).v||0}); }); });
+  return out.sort(function(a,b){ return (a.fecha<b.fecha?-1:a.fecha>b.fecha?1:0)||String(a.placa).localeCompare(b.placa)||String(a.planilla).localeCompare(b.planilla,undefined,{numeric:true})||String(a.doc).localeCompare(b.doc,undefined,{numeric:true}); });
+}
+function reporteDocsFiltrado(){
+  var q=normH(REPD.q); return filasReporteDocs().filter(function(r){
+    if(REPD.placa&&r.placa!==REPD.placa) return false; if(REPD.fecha&&r.fecha!==REPD.fecha) return false; if(REPD.transp&&r.transp!==REPD.transp) return false; if(REPD.pl&&r.planilla!==REPD.pl) return false;
+    return !q||normH(r.doc+" "+r.cliente+" "+r.placa+" "+r.planilla+" "+r.transp).indexOf(q)>=0; });
+}
+function repGrupos(rs){ var g=[], idx={}; rs.forEach(function(r){ var k=r.fecha+"|"+r.placa+"|"+r.planilla; if(idx[k]==null){ idx[k]=g.length; g.push({k:k,planilla:r.planilla,placa:r.placa,fecha:r.fecha,transp:r.transp,filas:[],sub:0}); } var x=g[idx[k]]; x.filas.push(r); x.sub+=r.valor; }); return g; }
+ACT.rdexceldoc=function(){
+  var rs=reporteDocsFiltrado(); if(!rs.length){ toast("No hay filas con este filtro"); return; }
+  var filas=[["C.O.","Fecha","Transportadora","Placa","Planilla","Documento","Cliente","Valor"]], subs=[], g=repGrupos(rs);
+  g.forEach(function(x){
+    var ini=filas.length+1;
+    x.filas.forEach(function(r){ filas.push([r.co,r.fecha,r.transp,r.placa,r.planilla,r.doc,r.cliente,r.valor]); });
+    var fin=filas.length; filas.push(["","","","",x.planilla,"","Subtotal planilla "+x.planilla,{t:"n",v:x.sub,f:"SUM(H"+ini+":H"+fin+")"}]); subs.push("H"+filas.length);
+  });
+  var tot=g.reduce(function(a,x){ return a+x.sub; },0);
+  filas.push(["","","","","","","TOTAL GENERAL",{t:"n",v:tot,f:"SUM("+subs.join(",")+")"}]);
+  descargarXlsx("Reporte_despacho_documentos_"+(REPD.fecha||"todas")+".xlsx","Por documento",filas);
+};
+function repDocView(){
+  topbar("Reporte de despacho",subtituloUsuario(),true);
+  var h='<h1>Reporte de despacho</h1><p class="muted small">Qué llevaba cada vehículo: una fila por documento, con subtotal de valor por planilla. Descárgalo en Excel para compartirlo con el área comercial.</p>';
+  if(!esCoord()){ app(h+'<div class="hint warn">Este reporte incluye clientes y valores: solo lo ven coordinadores, supervisores y el administrador.</div>'); return; }
+  var todas=filasReporteDocs();
+  var chips='<div class="seg" style="margin-top:8px">'+[["doc","Por documento"],["det","Detalle por referencia"],["ref","Total por referencia"]].map(function(m){ return '<span class="chip btn2 '+(REPD.modo===m[0]?"sel":"")+'" data-act="rdmodo" data-v="'+m[0]+'">'+m[1]+'</span>'; }).join("")+'</div>';
+  if(!todas.length){ app(h+chips+'<div class="empty">Aún no hay planillas cargadas. Cárgalas en Despacho.</div>'); return; }
+  var rs=reporteDocsFiltrado(), g=repGrupos(rs), u=function(f){ return uniq(todas.map(f)).filter(Boolean).sort(); };
+  var sel=function(id,lbl,vals,cur){ return '<div class="grow"><label class="lb">'+lbl+'</label><select id="'+id+'"><option value="">Todas</option>'+vals.map(function(p){ return '<option'+(cur===p?' selected':'')+'>'+esc(p)+'</option>'; }).join("")+'</select></div>'; };
+  h+=chips+'<label class="lb">Buscar</label><input type="search" id="rdq" placeholder="Documento, cliente, placa, planilla o transportadora" value="'+esc(REPD.q)+'">'+
+    '<div class="row" style="margin-top:8px;flex-wrap:wrap">'+sel("rdf","Fecha",u(function(r){ return r.fecha; }),REPD.fecha)+sel("rdt","Transportadora",u(function(r){ return r.transp; }),REPD.transp)+sel("rdp","Placa",u(function(r){ return r.placa; }),REPD.placa)+sel("rdpl","Planilla",u(function(r){ return r.planilla; }),REPD.pl)+'</div>';
+  var tot=rs.reduce(function(a,r){ return a+r.valor; },0), sinT=rs.filter(function(r){ return !r.transp; }).length, sinV=rs.filter(function(r){ return !(r.valor>0); }).length;
+  h+='<div class="kpis"><div class="kpi"><b>'+nf(rs.length)+'</b><span>Documentos</span></div><div class="kpi"><b>'+nf(g.length)+'</b><span>Planillas</span></div><div class="kpi"><b>$ '+nf(tot)+'</b><span>Valor total</span></div></div>';
+  if(sinT) h+='<div class="hint warn" style="margin-top:8px">'+nf(sinT)+' documentos sin transportadora: complétala en Administración → Vehículos (o carga el listado de transportadoras).</div>';
+  if(sinV) h+='<div class="hint warn" style="margin-top:8px">'+nf(sinV)+' documentos sin valor: el valor se toma de la columna de valor del archivo de facturas al cargarlo; los cargados antes de este cambio, o sin esa columna, salen en 0.</div>';
+  h+='<button class="btn gold block" data-act="rdexceldoc" style="margin-top:8px">Descargar Excel (con este filtro)</button><div class="sp"></div>';
+  h+='<div class="mt-scroll"><table class="mt" style="min-width:900px"><thead><tr><th>C.O.</th><th>Fecha</th><th>Transportadora</th><th>Placa</th><th>Planilla</th><th>Documento</th><th>Cliente</th><th style="text-align:right">Valor</th></tr></thead><tbody>'+
+    g.slice(0,60).map(function(x){ return x.filas.map(function(r){ return '<tr><td>'+esc(r.co)+'</td><td>'+esc(r.fecha)+'</td><td>'+esc(r.transp)+'</td><td class="mono"><b>'+esc(r.placa)+'</b></td><td>'+esc(r.planilla)+'</td><td class="mono">'+esc(r.doc)+'</td><td>'+esc(r.cliente)+'</td><td style="text-align:right">'+(r.valor>0?nf(r.valor):'<span class="muted">—</span>')+'</td></tr>'; }).join("")+
+      '<tr style="background:#f4efe4;font-weight:700"><td colspan="7" style="text-align:right">Subtotal planilla '+esc(x.planilla)+'</td><td style="text-align:right">'+nf(x.sub)+'</td></tr>'; }).join("")+'</tbody></table></div>'+
+    (g.length>60?'<p class="small muted">Se muestran 60 de '+g.length+' planillas: afina el filtro. El Excel trae todas.</p>':'');
+  app(h); $("#app").classList.add("wide");
+  enlazarBuscador("rdq",function(v){ REPD.q=v; });
+  [["#rdf","fecha"],["#rdt","transp"],["#rdp","placa"],["#rdpl","pl"]].forEach(function(x){ var s=$(x[0]); if(s) s.onchange=function(){ REPD[x[1]]=s.value; render(); }; });
+}
+/* Carga de transportadoras desde Excel: C.O., Vehículo (placa) y Razón social del transportador; crea o completa el vehículo de ese C.O. */
+ACT.vhtransp=function(){
+  elegirExcel(async function(wb){
+    var t=tablaDe(wb,["vehiculo","placa"],"Vehiculos"); if(!t){ toast("No se encontró la columna Vehículo (placa)"); return; }
+    var h=t.hdr.map(normH), iP=Math.max(h.indexOf("vehiculo"),h.indexOf("placa")), iC=h.indexOf("c.o.")>=0?h.indexOf("c.o."):h.indexOf("co"), iR=-1;
+    iR=h.findIndex(function(x){ return /razon social/.test(x); }); if(iR<0) iR=h.findIndex(function(x){ return /^transportadora/.test(x); });
+    if(iR<0){ toast("No se encontró la columna con la razón social del transportador"); return; }
+    var docs={}, malas=0, okN=0, nuevos=0, coAct=coActual();
+    t.rows.forEach(function(r){
+      var pl=String(r[iP]||"").toUpperCase().replace(/[\s-]/g,""), tr=String(r[iR]||"").replace(/\s+/g," ").trim(), co=iC>=0?String(r[iC]||"").trim().replace(/^(\d{1,3})$/,function(m){ return ("000"+m).slice(-3); }):coAct;
+      if(!pl&&!tr) return; if(!plateOk(pl)||!tr||!CIUDADES.some(function(c){ return c.co===co; })){ malas++; return; }
+      var id=co+"-"+pl; docs[id]={co:co,placa:pl,tr:tr};
+    });
+    var ids=Object.keys(docs); if(!ids.length){ toast("No hay filas válidas (placa, C.O. y razón social)"); return; }
+    if(!confirm("Se asignará la transportadora a "+ids.length+" vehículos"+(malas?" ("+malas+" filas se omiten por datos incompletos)":"")+". Los vehículos que no existan se crean pendientes de datos. ¿Continuar?")) return;
+    try{
+      var prev=await DB.list("vehiculos",{all:true}), pm={}; prev.forEach(function(r){ pm[r.id]=r.datos||{}; });
+      var out=ids.map(function(id){ var x=docs[id], p=pm[id]; if(!p) nuevos++; else okN++; return {id:id,datos:Object.assign({},p||{co:x.co,placa:x.placa,incompleto:true,origen:"listado de vehículos",creadoEn:ahora()},{transportadora:x.tr,actualizadoEn:ahora(),actualizadoPor:S.me.id})}; });
+      for(var i=0;i<out.length;i+=100) await DB.setMany("vehiculos",out.slice(i,i+100));
+      await cargarVeh(); toast("Transportadora asignada a "+ids.length+" vehículos ("+nuevos+" nuevos)",5000); render();
+    }catch(e){ toast("No se pudo guardar: "+(e.message||e),5000); }
+  });
+};
 
 /* ===== 63_enrutador.js ===== */
 /* ---------- Enrutador: paso entre el alistamiento y el despacho. El coordinador filtra los documentos separados y los asigna a un vehiculo y una carga ---------- */
@@ -2989,24 +3087,24 @@ function rcOrden(a,b){
   if((x.c>0)!==(y.c>0)) return x.c>0?-1:1; if(x.c!==y.c) return y.c-x.c; if(x.s!==y.s) return y.s-x.s; return ordenRef(a.ref,b.ref);
 }
 function rcPuede(){ var d=RC.t.d; return d.estado!=="completada"&&(d.asignadoId===S.me.id||esCoord()); }
-function rcVeEsperado(){ return RC.t.d.modo==="guiado"||RC.verCoord; }
+function rcVeEsperado(){ if(RC.t.d.modulo==="ciclico") return esCoord()&&!!RC.verCoord; return RC.t.d.modo==="guiado"||RC.verCoord; }
 VIEWS.recibo=function(){
   if(!RC.t){ back(); return; }
   var d=RC.t.d, its=rcItems(), cont=0, rev=0; its.forEach(function(i){ if(i.ok) cont++; });
   topbar(d.titulo||"Recibo",d.asignadoNombre||"Sin asignar",true);
   var h='<div class="row" style="margin:0 0 6px"><b class="grow">'+(d.modulo==="ciclico"?"Conteo cíclico":d.tipo==="TCO"?"Traslado":"Orden de compra")+' · '+esc(d.fecha||"")+'</b>'+estadoChip(d.estado||"pendiente")+'</div>';
-  h+='<div class="small muted" style="margin-bottom:6px">Documentos: '+(d.docsN||[]).map(function(x){ return '<span class="mono">'+esc(x)+'</span>'; }).join(" · ")+(d.origen?' · '+esc(d.origen):'')+'</div>';
+  if(d.modulo!=="ciclico") h+='<div class="small muted" style="margin-bottom:6px">Documentos: '+(d.docsN||[]).map(function(x){ return '<span class="mono">'+esc(x)+'</span>'; }).join(" · ")+(d.origen?' · '+esc(d.origen):'')+'</div>';
   h+='<div class="kpis"><div class="kpi"><b>'+cont+'</b><span>Con conteo</span></div><div class="kpi"><b>'+(its.length-cont)+'</b><span>Sin contar</span></div><div class="kpi"><b>'+its.length+'</b><span>Referencias</span></div></div><div style="margin:10px 0">'+barra(its.length?cont/its.length:0,true)+'</div>';
-  if(d.estado==="completada") h+='<div class="hint">Recibo cerrado'+(d.cierrePor?' por '+esc(nombreDe(d.cierrePor)):'')+(d.cierreEn?' · '+esc(hora(d.cierreEn)):'')+'.</div>';
-  h+='<div class="seg" style="margin-bottom:8px"><span class="small muted" style="align-self:center">Modo:</span><span class="chip btn2 '+(d.modo!=="guiado"?"sel":"")+'" '+(esCoord()&&rcPuede()?'data-act="rcmodo1" data-m="ciego"':'')+'>Ciego</span><span class="chip btn2 '+(d.modo==="guiado"?"sel":"")+'" '+(esCoord()&&rcPuede()?'data-act="rcmodo1" data-m="guiado"':'')+'>Guiado</span>'+(esCoord()?'<span class="chip btn2 '+(RC.verCoord?"sel":"")+'" data-act="rcvercoord">Ver esperado</span>':'')+'</div>';
+  if(d.estado==="completada") h+='<div class="hint">'+(d.modulo==="ciclico"?"Conteo cerrado":"Recibo cerrado")+(d.cierrePor?' por '+esc(nombreDe(d.cierrePor)):'')+(d.cierreEn?' · '+esc(hora(d.cierreEn)):'')+'.</div>';
+  h+='<div class="seg" style="margin-bottom:8px">'+(d.modulo==="ciclico"?'<span class="chip">Conteo a ciegas</span>':'<span class="small muted" style="align-self:center">Modo:</span><span class="chip btn2 '+(d.modo!=="guiado"?"sel":"")+'" '+(esCoord()&&rcPuede()?'data-act="rcmodo1" data-m="ciego"':'')+'>Ciego</span><span class="chip btn2 '+(d.modo==="guiado"?"sel":"")+'" '+(esCoord()&&rcPuede()?'data-act="rcmodo1" data-m="guiado"':'')+'>Guiado</span>')+(esCoord()?'<span class="chip btn2 '+(RC.verCoord?"sel":"")+'" data-act="rcvercoord">'+(d.modulo==="ciclico"?"Ver esperado (solo coordinación)":"Ver esperado")+'</span>':'')+'</div>';
   h+='<div class="row">'+(rcPuede()?'<button class="btn gold grow" data-act="rcescanear">Escanear producto</button>':'')+'<input type="search" id="rcbq" class="grow" placeholder="Buscar referencia o descripción" value="'+esc(RC.q)+'"></div>';
   h+='<div class="tabs"><span class="chip btn2 '+(RC.f==="pend"?"sel":"")+'" data-act="rcfilt" data-f="pend">Sin contar</span><span class="chip btn2 '+(RC.f==="todas"?"sel":"")+'" data-act="rcfilt" data-f="todas">Todas</span><span class="chip btn2 '+(RC.f==="cont"?"sel":"")+'" data-act="rcfilt" data-f="cont">Contadas</span></div>';
   h+='<div id="rclista">'+rcListaHtml()+'</div>';
-  h+='<div class="sp"></div><button class="btn ghost block" data-act="rcrev" data-g="">Revisar todo lo contado</button>';
+  h+='<div class="sp"></div><button class="btn ghost block" data-act="rcrev" data-g="">'+(d.modulo==="ciclico"?"Resumen de lo contado":"Revisar todo lo contado")+'</button>';
   if(esCoord()) h+='<div class="sp"></div><button class="btn ghost block" data-act="rcimprimir">Imprimir listado sin cantidades</button><div class="sp"></div><button class="btn ghost block" data-act="rcexcel">Descargar informe (Excel)</button>';
-  if(rcPuede()) h+='<div class="sp"></div><button class="btn gold block" data-act="rcfin">Finalizar recibo</button>';
-  if(esCoord()&&d.estado==="completada") h+='<div class="sp"></div><button class="btn ghost block" data-act="rcreabrir">Reabrir recibo</button>';
-  if(esCoord()) h+='<div class="sp"></div><button class="btn red sm" data-act="rceliminar">Eliminar recibo</button>';
+  if(rcPuede()) h+='<div class="sp"></div><button class="btn gold block" data-act="rcfin">'+(d.modulo==="ciclico"?"Finalizar conteo":"Finalizar recibo")+'</button>';
+  if(esCoord()&&d.estado==="completada") h+='<div class="sp"></div><button class="btn ghost block" data-act="rcreabrir">'+(d.modulo==="ciclico"?"Reabrir conteo":"Reabrir recibo")+'</button>';
+  if(esCoord()) h+='<div class="sp"></div><button class="btn red sm" data-act="rceliminar">'+(d.modulo==="ciclico"?"Eliminar conteo":"Eliminar recibo")+'</button>';
   app(h);
   var bq=$("#rcbq"); if(bq) bq.oninput=function(){ RC.q=bq.value; $("#rclista").innerHTML=rcListaHtml(); };
 };
@@ -3026,6 +3124,7 @@ ACT.rcmodo1=async function(el,d){ var m=d("m"); if(!rcPuede()) return; try{ awai
 ACT.rcescanear=function(){ escanear("Escanear producto",function(code){ var c=normCod(code), it=rcItems().filter(function(i){ return (normCod(i.bar)&&normCod(i.bar)===c)||normCod(i.ref)===c; })[0]; if(!it){ if(RC.t.d.modulo==="ciclico"){ cyHallazgo(code); return; } toast("Ese producto no está en este documento: apártalo e informa al coordinador",5000); return; } rcConteo(it.ref); }); };
 ACT.rcln=function(el,d){ if(!rcPuede()){ toast("Solo lectura"); return; } rcConteo(d("r")); };
 function rcConteo(ref){
+  if(RC.t.d.modulo==="ciclico") return cyConteo(ref);
   var it=rcItems().filter(function(i){ return i.ref===ref; })[0]; if(!it) return; var ve=rcVeEsperado(), cc=it.cont||0, hayC=it.ue>1;
   var bg=abrirSheet('<div class="row"><span class="r mono" style="font-weight:700;color:var(--gold-dark)">'+esc(it.ref)+'</span><span class="chip info">'+esc(it.grupo)+'</span></div><h3>'+esc(it.desc)+'</h3><div class="muted small">Código de barras: <span class="mono">'+esc(it.bar||"sin dato")+'</span>'+(hayC?' · empaque de '+it.ue:'')+'</div><div class="sp"></div>'+
     (ve?'<div class="muted small">Esperado</div><div class="big">'+esc(fmtQty(it.esp,it.ue))+'</div><div class="sp"></div>':'')+
@@ -3040,11 +3139,12 @@ function rcConteo(ref){
   $("#rcX",bg).onclick=cerrarSheet;
 }
 /* Lee lo ultimo de la nube, aplica la cantidad y guarda (asi no se pisan dos personas contando) */
-async function rcGuardar(ref,modo,v){
+async function rcGuardar(ref,modo,v,extra){
   try{
     var r=await DB.get("ops_tareas",RC.t.id); if(!r) return {err:"El recibo ya no existe"}; var d=r.datos;
     if(d.estado==="completada") return {err:"Este recibo ya está cerrado"};
     var it=(d.items||[]).filter(function(a){ return a[0]===ref; })[0]; if(!it) return {err:"Esa referencia no está en el recibo"};
+    if(d.modulo==="ciclico") return await cyGuardar(d,ref,modo,v,extra);
     var cont=d.cont||{}, nv=modo==="set"?v:(cont[ref]||0)+v;
     if(nv>it[4]&&d.modulo!=="ciclico") return {err:"Supera lo que debía llegar de esta referencia. No se puede recibir de más: revisa el conteo o informa al coordinador."};
     if(modo!=="del"&&(nv>0||d.modulo==="ciclico")) cont[ref]=nv; else delete cont[ref];
@@ -3054,12 +3154,12 @@ async function rcGuardar(ref,modo,v){
   }catch(e){ return {err:"No se pudo guardar: "+(e.message||e)}; }
 }
 /* Revision: contra lo esperado, por estiba o de todo lo contado */
-function rcEstadoRef(i){ var c=i.cont||0, ci=RC.t&&RC.t.d.modulo==="ciclico"; if(!i.ok) return {k:"sin",t:"Sin contar",cls:"info"}; if(c===i.esp) return {k:"ok",t:"Completo ✓",cls:"st-ok"}; if(c>i.esp) return {k:"sobra",t:"Sobra "+fmtQty(c-i.esp,i.ue),cls:"warn"}; return {k:"falta",t:"Falta "+fmtQty(i.esp-c,i.ue),cls:"warn"}; }
+function rcEstadoRef(i){ var c=i.cont||0, ci=RC.t&&RC.t.d.modulo==="ciclico"; if(ci&&!esCoord()) return i.ok?{k:"ok",t:"Contada",cls:"st-ok"}:{k:"sin",t:"Sin contar",cls:"info"}; if(!i.ok) return {k:"sin",t:"Sin contar",cls:"info"}; if(c===i.esp) return {k:"ok",t:"Completo ✓",cls:"st-ok"}; if(c>i.esp) return {k:"sobra",t:"Sobra "+fmtQty(c-i.esp,i.ue),cls:"warn"}; return {k:"falta",t:"Falta "+fmtQty(i.esp-c,i.ue),cls:"warn"}; }
 ACT.rcrev=function(el,d){
   var g=d("g"), its=rcItems().filter(function(i){ return !g||i.grupo===g; }).sort(rcOrden); if(!g) its=its.filter(function(i){ return i.ok; });
   var okn=its.filter(function(i){ return rcEstadoRef(i).k==="ok"; }).length, sob=its.filter(function(i){ return rcEstadoRef(i).k==="sobra"; }).length, fal=its.filter(function(i){ return rcEstadoRef(i).k==="falta"; }).length, sin=its.filter(function(i){ return rcEstadoRef(i).k==="sin"; }).length;
-  var bg=abrirSheet('<h3>'+(g?'Revisión · estiba de '+esc(g):'Revisión de lo contado')+'</h3><div class="row"><span class="chip st-ok">'+okn+' completas</span><span class="chip warn">'+fal+' con faltante</span>'+(sob?'<span class="chip warn">'+sob+' con sobrante</span>':'')+(g?'<span class="chip info">'+sin+' sin contar</span>':'')+'</div><p class="small muted">Las que faltan: busca en el vehículo si hay más de esa referencia (cola, mitad, frente). Si ya no hay, quedará como faltante.</p><div style="max-height:50vh;overflow:auto">'+
-    its.map(function(i){ var e=rcEstadoRef(i); return '<div class="row small" style="margin-top:6px;align-items:flex-start"><span class="grow"><b class="mono">'+esc(i.ref)+'</b> '+esc(i.desc)+'<br><span class="muted">Contado '+esc(i.cont>0?fmtQty(i.cont,i.ue):"0")+' de '+esc(fmtQty(i.esp,i.ue))+'</span></span><span class="chip '+e.cls+'">'+esc(e.t)+'</span></div>'; }).join("")+'</div><div class="sp"></div><button class="btn ghost block" id="rvX">Cerrar</button>');
+  var bg=abrirSheet('<h3>'+(g?'Revisión · estiba de '+esc(g):'Revisión de lo contado')+'</h3><div class="row"><span class="chip st-ok">'+okn+' completas</span><span class="chip warn">'+fal+' con faltante</span>'+(sob?'<span class="chip warn">'+sob+' con sobrante</span>':'')+(g?'<span class="chip info">'+sin+' sin contar</span>':'')+'</div><p class="small muted">'+(RC.t.d.modulo==="ciclico"?"Revisa lo contado y las referencias que faltan por contar antes de finalizar.":"Las que faltan: busca en el vehículo si hay más de esa referencia (cola, mitad, frente). Si ya no hay, quedará como faltante.")+'</p><div style="max-height:50vh;overflow:auto">'+
+    its.map(function(i){ var e=rcEstadoRef(i); return '<div class="row small" style="margin-top:6px;align-items:flex-start"><span class="grow"><b class="mono">'+esc(i.ref)+'</b> '+esc(i.desc)+'<br><span class="muted">Contado '+esc(i.cont>0?fmtQty(i.cont,i.ue):"0")+((RC.t.d.modulo==="ciclico"&&!esCoord())?'':' de '+esc(fmtQty(i.esp,i.ue)))+'</span></span><span class="chip '+e.cls+'">'+esc(e.t)+'</span></div>'; }).join("")+'</div><div class="sp"></div><button class="btn ghost block" id="rvX">Cerrar</button>');
   $("#rvX",bg).onclick=cerrarSheet;
 };
 ACT.rcfin=async function(){
@@ -3192,7 +3292,7 @@ VIEWS.ciclico=function(){
   if(edad>180) h+='<div class="hint warn">El ABC tiene <b>'+edad+' días</b>: toca actualizarlo (cada 6 meses).</div>';
   h+='<div class="kpis"><div class="kpi"><b>'+s.hechas+'/'+s.total+'</b><span>Contadas</span></div><div class="kpi"><b>'+s.rest+'</b><span>Días hábiles que quedan</span></div><div class="kpi"><b>'+s.sug+'</b><span>Sugeridas hoy</span></div></div>'+barra(s.total?s.hechas/s.total:0,true);
   h+='<div class="small muted" style="margin:6px 0">Del '+esc(p.inicio)+' al '+esc(p.fin)+' · A '+s.porC.A[1]+'/'+s.porC.A[0]+' · B '+s.porC.B[1]+'/'+s.porC.B[0]+' · C '+s.porC.C[1]+'/'+s.porC.C[0]+'</div>';
-  h+='<div class="row" style="margin:8px 0"><button class="btn gold grow" data-act="cypub">Publicar el conteo de hoy</button><button class="btn ghost" data-act="cyajustes">Ajustes</button></div>';
+  h+='<div class="row" style="margin:8px 0"><button class="btn gold grow" data-act="cypub">Publicar el conteo de hoy</button><button class="btn ghost" data-act="cyajustes">Calendario del plan</button></div>';
   if(s.libres===0&&s.pend>0) h+='<div class="hint">Todo lo pendiente ya está publicado. Espera a que los auxiliares terminen.</div>';
   if(!s.pend) h+='<div class="hint" style="border-color:#2e7d32"><b>Plan completo:</b> se contó toda la bodega.</div>';
   /* informe */
@@ -3266,6 +3366,157 @@ async function cyHallazgo(code){
   catch(e){ toast("No se pudo registrar: "+(e.message||e)); }
 }
 ACT.cyexcel=function(){ var inf=cyInforme(); descargarXlsx("Conteo_ciclico_diferencias.xlsx","Diferencias",[["Fecha","Referencia","Descripcion","Clase","Sistema (u.)","Contado (u.)","Diferencia (u.)","Tipo"]].concat(inf.difs.map(function(x){ return [x.fecha,x.ref,x.desc,x.k,x.esp,x.cont,x.dif,x.dif<0?"Faltante":"Sobrante"]; }))); };
+
+/* ===== 64c_ciclico2.js ===== */
+/* ====================== CONTEO CÍCLICO · ajustes acordados ======================
+   - Selección de personal en lista vertical, NINGUNO marcado por defecto, con aviso si se publica sin nadie (componente reutilizable: Alistamiento lo usa también).
+   - «¿Qué día no hiciste inventario?»: calendario del plan con selección de varios días.
+   - Varios conteos por referencia (cada uno con ubicación opcional); el total es la suma. El auxiliar cuenta a ciegas.
+   - Esperado ajustado = existencia SIESA + unidades de documentos de salida (FV, TBV, TCA, SM) generados y aún sin despachar. */
+
+/* ---- selección de personal: lista vertical con casillas grandes ---- */
+function selPersonalHtml(ops,sel){
+  return '<div class="card" style="padding:6px 10px"><div class="row" style="margin:4px 0"><b class="grow" data-cnt>0 de '+ops.length+' seleccionados</b><button class="btn ghost sm" type="button" data-all="1">Todos</button><button class="btn ghost sm" type="button" data-none="1">Ninguno</button></div>'+
+    (ops.length?ops.map(function(u){ return '<label class="row" style="padding:10px 0;border-top:1px solid var(--line,#e5e5e5);cursor:pointer;align-items:center"><input type="checkbox" data-u="'+esc(u.id)+'" '+(sel[u.id]?'checked':'')+' style="width:24px;height:24px;flex:none;margin:0 10px 0 0"><span class="grow" style="font-size:16px">'+esc(u.nombre)+'</span><span class="small muted" data-share="'+esc(u.id)+'"></span></label>'; }).join(""):'<p class="small muted">No hay auxiliares activos en esta ciudad.</p>')+'</div>';
+}
+function selPersonalBind(bg,sel,ops,getN){
+  var upd=function(){ var n=ops.filter(function(u){ return sel[u.id]; }).length, c=bg.querySelector("[data-cnt]"); if(c) c.textContent=n+" de "+ops.length+" seleccionados";
+    var tot=getN?getN():0, per=n&&tot?Math.ceil(tot/n):0; bg.querySelectorAll("[data-share]").forEach(function(sp){ sp.textContent=(sel[sp.getAttribute("data-share")]&&per)?"≈ "+per+" ref.":""; }); };
+  bg.querySelectorAll("input[data-u]").forEach(function(cb){ cb.onchange=function(){ sel[cb.getAttribute("data-u")]=cb.checked; upd(); }; });
+  var all=bg.querySelector("[data-all]"), none=bg.querySelector("[data-none]");
+  if(all) all.onclick=function(){ ops.forEach(function(u){ sel[u.id]=true; }); bg.querySelectorAll("input[data-u]").forEach(function(c){ c.checked=true; }); upd(); };
+  if(none) none.onclick=function(){ ops.forEach(function(u){ sel[u.id]=false; }); bg.querySelectorAll("input[data-u]").forEach(function(c){ c.checked=false; }); upd(); };
+  upd(); return upd;
+}
+
+/* ---- varios conteos por referencia ---- */
+function cyConteo(ref){
+  var d=RC.t.d, it=rcItems().filter(function(i){ return i.ref===ref; })[0]; if(!it) return;
+  var ve=rcVeEsperado(), hayC=it.ue>1, ents=((d.conts||{})[ref])||[], tot=it.cont||0, ubPrev=LS.raw("ops_cyub")||"";
+  var bg=abrirSheet('<div class="row"><span class="r mono" style="font-weight:700;color:var(--gold-dark)">'+esc(it.ref)+'</span><span class="chip info">'+esc(it.grupo)+'</span></div><h3>'+esc(it.desc)+'</h3><div class="muted small">Código de barras: <span class="mono">'+esc(it.bar||"sin dato")+'</span>'+(hayC?' · empaque de '+it.ue:'')+'</div><div class="sp"></div>'+
+    (ve?'<div class="muted small">Esperado</div><div class="big">'+esc(fmtQty(it.esp,it.ue))+'</div><div class="sp"></div>':'')+
+    '<div class="muted small">Contado en total</div><div class="big">'+(tot>0?esc(fmtQty(tot,it.ue)):'0')+'</div>'+
+    (ents.length?'<div class="small muted" style="margin-top:6px">Conteos de esta referencia ('+ents.length+')</div>'+ents.map(function(e,i){ return '<div class="row small" style="padding:4px 0;border-top:1px solid var(--line,#e5e5e5)"><span class="grow">'+esc(fmtQty(e.q,it.ue))+' · '+(e.u?'<b>'+esc(e.u)+'</b>':'sin ubicación')+' · <span class="muted">'+esc(nombreDe(e.por)||"")+'</span></span><button class="btn ghost sm" data-del="'+i+'" type="button">✕</button></div>'; }).join(""):'')+
+    '<div class="sp"></div><div class="row">'+(hayC?'<div class="grow"><label class="lb" style="margin-top:0">Cajas</label><input id="rcC" type="number" min="0" inputmode="numeric" placeholder="0"></div>':'')+'<div class="grow"><label class="lb" style="margin-top:0">Unidades sueltas</label><input id="rcU" type="number" min="0" inputmode="numeric" placeholder="0"></div></div>'+
+    '<label class="lb">Ubicación de este conteo (opcional)</label><input id="rcUb" type="text" autocapitalize="characters" autocomplete="off" placeholder="Ej.: P03-N2" value="'+esc(ubPrev)+'"><p class="small muted">Si el producto está en varias partes de la bodega, agrega un conteo por cada una: el total es la suma.</p>'+
+    '<button class="btn gold block" id="rcSum">Agregar este conteo</button>'+(ents.length?'<div class="sp"></div><button class="btn ghost block" id="rcSet">Fijar como único conteo (reemplaza los anteriores)</button>':'')+
+    (it.ok?'<div class="sp"></div><button class="btn ghost sm" id="rcClr">Borrar todos los conteos de esta referencia</button>':'')+'<div class="sp"></div><button class="btn ghost block" id="rcX">Cerrar</button>');
+  var val=function(){ var c=hayC?(parseInt($("#rcC",bg).value,10)||0):0, u=parseInt($("#rcU",bg).value,10)||0; return c*it.ue+u; }, ub=function(){ var x=String($("#rcUb",bg).value||"").trim().toUpperCase(); LS.setRaw("ops_cyub",x); return x; };
+  var go2=async function(modo,v,extra){ var r=await rcGuardar(ref,modo,v,extra); if(r.err){ toast(r.err,5500); return; } cerrarSheet(); render(); };
+  $("#rcSum",bg).onclick=function(){ var v=val(); if(!(v>0)){ toast("Escribe una cantidad"); return; } go2("sum",v,{u:ub()}); };
+  if($("#rcSet",bg)) $("#rcSet",bg).onclick=function(){ go2("set",val(),{u:ub()}); };
+  if($("#rcClr",bg)) $("#rcClr",bg).onclick=function(){ go2("del",0); };
+  bg.querySelectorAll("[data-del]").forEach(function(b){ b.onclick=function(){ go2("delone",+b.getAttribute("data-del")); }; });
+  $("#rcX",bg).onclick=cerrarSheet;
+}
+async function cyGuardar(d,ref,modo,v,extra){
+  var cont=d.cont||{}, conts=d.conts||{}, arr=(conts[ref]||[]).slice();
+  if(!arr.length&&cont[ref]>0) arr=[{q:cont[ref],u:"",por:d.asignadoId||S.me.id,en:d.actualizadoEn||ahora()}]; /* conteo anterior sin detalle */
+  var ub=String((extra&&extra.u)||"").trim().toUpperCase();
+  if(modo==="sum") arr.push({q:v,u:ub,por:S.me.id,en:ahora()});
+  else if(modo==="set") arr=[{q:v,u:ub,por:S.me.id,en:ahora()}];
+  else if(modo==="del") arr=[];
+  else if(modo==="delone") arr.splice(v,1);
+  if(arr.length){ conts[ref]=arr; cont[ref]=arr.reduce(function(a,e){ return a+e.q; },0); } else { delete conts[ref]; delete cont[ref]; }
+  var ok=Object.keys(cont).length, estado=ok>0?"en_curso":"pendiente";
+  await DB.patch("ops_tareas",RC.t.id,{cont:cont,conts:conts,ok:ok,estado:estado,actualizadoEn:ahora(),actualizadoPor:S.me.id});
+  d.cont=cont; d.conts=conts; d.ok=ok; d.estado=estado; RC.t.d=d; return {};
+}
+
+/* ---- calendario del plan: «¿Qué día no hiciste inventario?» (varios días) ---- */
+ACT.cyajustes=function(){
+  var p=CY.plan, sim={inicio:p.inicio,fin:p.fin,extra:(p.extra||[]).slice(),quitar:(p.quitar||[]).slice()}, baseFest=cyFestivos({}), DN=["dom","lun","mar","mié","jue","vie","sáb"], s=cyStats();
+  var esHab=function(f){ var w=cyD(f).getDay(); return w>0&&w<6&&!cyFestivos(sim)[f]; };
+  var dias=[], d0=cyD(p.inicio), d1=cyD(p.fin); while(d0<=d1){ var w=d0.getDay(); if(w>0&&w<6) dias.push(cyF(d0)); d0.setDate(d0.getDate()+1); }
+  var semanas=[], cur=null; dias.forEach(function(f){ var d=cyD(f), lun=new Date(d); lun.setDate(d.getDate()-(d.getDay()+6)%7); var k=cyF(lun); if(!cur||cur.k!==k){ cur={k:k,d:{}}; semanas.push(cur); } cur.d[d.getDay()]=f; });
+  var cal=semanas.map(function(sm){ return '<div class="row" style="gap:4px;margin-bottom:4px">'+[1,2,3,4,5].map(function(w){ var f=sm.d[w]; return f?'<span class="chip btn2" data-f="'+f+'" style="flex:1;justify-content:center;text-align:center"></span>':'<span style="flex:1"></span>'; }).join("")+'</div>'; }).join("");
+  var bg=abrirSheet('<h3>Calendario del plan</h3><p class="small muted">Si un día no se hizo inventario, márcalo y el plan se recalcula con los días hábiles que quedan: no hay que rehacer nada. Los festivos ya vienen marcados. Puedes marcar varios días.</p>'+
+    '<label class="lb">¿Qué día no hiciste inventario?</label><div id="cyCal">'+cal+'</div><div class="small muted">Marcado = día sin inventario. Toca otra vez para quitarlo.</div>'+
+    '<div class="hint" id="cyPrev" style="margin-top:8px"></div>'+
+    '<div class="sp"></div><button class="btn gold block" id="cyGuardar">Guardar el calendario</button><div class="sp"></div><button class="btn ghost block" id="cyX">Cerrar</button>'+
+    '<div class="sp"></div><button class="btn ghost block" style="color:#c0392b;border-color:#c0392b" id="cyNuevo">Empezar un plan nuevo (descarta este)</button>');
+  var pintar=function(){ bg.querySelectorAll("[data-f]").forEach(function(c){ var f=c.getAttribute("data-f"), hab=esHab(f); c.classList.toggle("sel",!hab); c.textContent=DN[cyD(f).getDay()]+" "+f.slice(8)+(hab?"":" ✕"); c.style.opacity=f<hoy()?".6":"1"; });
+    var rest=cyRest(sim,hoy()).length, sug=rest?Math.ceil(s.libres/rest):s.libres, hoyHab=!!cyRest(sim,hoy()).filter(function(f){ return f===hoy(); }).length;
+    $("#cyPrev",bg).innerHTML='Quedarían <b>'+rest+'</b> días hábiles y se sugerirían unas <b>'+sug+'</b> referencias por día'+(hoyHab?'':' (hoy no es día hábil)')+'. <span class="muted">Los días pasados no cambian la sugerencia.</span>'; };
+  bg.querySelectorAll("[data-f]").forEach(function(c){ c.onclick=function(){ var f=c.getAttribute("data-f"), hab=esHab(f); sim.extra=sim.extra.filter(function(x){ return x!==f; }); sim.quitar=sim.quitar.filter(function(x){ return x!==f; }); if(hab) sim.extra.push(f); else if(baseFest[f]) sim.quitar.push(f); pintar(); }; });
+  pintar();
+  $("#cyX",bg).onclick=cerrarSheet;
+  $("#cyGuardar",bg).onclick=async function(){ p.extra=sim.extra; p.quitar=sim.quitar; try{ await DB.set("ciclico_planes",p.co,p); cerrarSheet(); toast("Calendario guardado"); render(); }catch(e){ toast("No se pudo guardar: "+(e.message||e)); } };
+  $("#cyNuevo",bg).onclick=async function(){ var n=CY.full.length; if(!pedirBorrado("¿Descartar el plan y empezar uno nuevo? Se borrará el plan y también sus "+n+" conteos (en curso y terminados) con lo contado. No se puede deshacer.",2)) return; try{ for(var i=0;i<CY.full.length;i++) await DB.del("ops_tareas",CY.full[i].id); await DB.del("ciclico_planes",p.co); CY.plan=null; CY.full=[]; CY.abc=null; CY.foto=null; cerrarSheet(); toast("Plan y conteos eliminados"); render(); }catch(e){ toast("No se pudo: "+(e.message||e),8000); } };
+};
+
+/* ---- documentos de salida generados y sin despachar ---- */
+function cyEsSalida(doc){ return /^(FV|TBV|TCA|SM)/i.test(String(doc||"").trim()); }
+async function cyPendApp(co){
+  var docs={}, ds=await DB.list("ops_docs",{filter:{"datos->>co":"eq."+co},all:true}), desp={};
+  try{ var hs=await DB.list("ops_tareas",{filter:{"datos->>co":"eq."+co,"datos->>modulo":"eq.despacho","datos->>estado":"eq.completada"},select:"id,dn:datos->docsN",all:true}); hs.forEach(function(r){ (r.dn||[]).forEach(function(k){ desp[k]=1; }); }); }catch(e){}
+  ds.forEach(function(r){ var d=r.datos||{}; if(!cyEsSalida(r.id)||desp[r.id]) return; if(typeof sesVigente==="function"&&d.sid&&!sesVigente(d.sid)) return; docs[r.id]=(d.l||[]).map(function(a){ return [a[0],a[4]]; }); });
+  return docs;
+}
+function cyPendExcel(lista){
+  var docs={}; lista.forEach(function(it){ var t=tablaDe(it.wb,["referencia"],"DATOS"); if(!t) return; try{ parseLineas(t).lineas.forEach(function(l){ if(!l.doc||!cyEsSalida(l.doc)) return; (docs[l.doc]=docs[l.doc]||[]).push([l.ref,l.cant]); }); }catch(e){} });
+  return docs;
+}
+
+/* ---- publicar el conteo del día ---- */
+ACT.cypub=function(){
+  var s=cyStats(); if(!s.libres){ toast("No hay referencias por publicar"); return; }
+  var ops=usuariosDe(coActual(),"operario"); CY.aux={}; CY.pendX=null;
+  var bg=abrirSheet('<h3>Conteo de hoy</h3><label class="lb" style="margin-top:0">¿Cuántas referencias?</label><input id="cyN" type="number" min="1" max="'+s.libres+'" value="'+Math.min(s.sug,s.libres)+'"><p class="small muted">Sugeridas '+s.sug+' (quedan '+s.libres+' por publicar en '+s.rest+' días hábiles). Súbela para adelantar.</p>'+
+    '<label class="lb">¿Quiénes cuentan hoy?</label>'+selPersonalHtml(ops,CY.aux)+'<p class="small muted">Las referencias se reparten en partes iguales entre los seleccionados. Si no eliges a nadie, el conteo queda libre para que lo tome cualquiera.</p>'+
+    '<div class="card"><b class="small">Documentos generados sin despachar (opcional)</b><p class="small muted">El esperado se ajusta con las salidas (FV, TBV, TCA y SM) que ya salieron del inventario pero la mercancía sigue en bodega, para no mostrar sobrantes falsos. La app ya toma las que conoce; si tienes el reporte de pendientes de despacho de SIESA, cárgalo aquí.</p><button class="btn ghost block" id="cyPend" type="button">Cargar pendientes de despacho (Excel)</button><div class="small muted" id="cyPendT"></div></div>'+
+    '<div class="hint">Ahora elige la <b>foto de existencias de hoy</b> (SIESA, bodegas 001, 004 y 006). Con ella se calcula lo esperado de cada referencia.</div><button class="btn gold block" id="cyGo">Elegir la foto y publicar</button><div class="sp"></div><button class="btn ghost block" id="cyX">Cancelar</button>');
+  var num=function(){ return Math.max(1,Math.min(s.libres,parseInt($("#cyN",bg).value,10)||s.sug)); };
+  var updSel=selPersonalBind(bg,CY.aux,ops,num); $("#cyN",bg).oninput=updSel;
+  $("#cyPend",bg).onclick=function(){ elegirExcels(function(l){ var d=cyPendExcel(l), n=Object.keys(d).length; CY.pendX=d; $("#cyPendT",bg).textContent=n?n+" documentos de salida pendientes cargados":"No se encontraron documentos de salida (FV, TBV, TCA, SM) en el archivo"; }); };
+  $("#cyX",bg).onclick=cerrarSheet;
+  $("#cyGo",bg).onclick=function(){
+    var n=num(), sel=ops.filter(function(u){ return CY.aux[u.id]; });
+    if(!sel.length&&!confirm("No elegiste a nadie: el conteo quedará libre y lo podrá tomar cualquier auxiliar. ¿Publicarlo así?")) return;
+    cerrarSheet(); elegirExcels(function(l){ cyPublicar(n,l); });
+  };
+};
+async function cyPublicar(n,lista){
+  var p=CY.plan, co=coActual(), r=cyLeerFoto(lista); r.err.forEach(function(e){ toast(e,5000); }); r.avisos.forEach(function(a){ toast(a,6000); }); if(!r.filas){ toast("La foto no trae bodegas 001, 004 o 006 de tu ciudad",5000); return; }
+  var docs={}; try{ docs=await cyPendApp(co); }catch(e){} var nApp=Object.keys(docs).length, nX=0;
+  Object.keys(CY.pendX||{}).forEach(function(k){ if(!docs[k]){ docs[k]=CY.pendX[k]; nX++; } });
+  var pend={}; Object.keys(docs).forEach(function(k){ docs[k].forEach(function(a){ pend[a[0]]=(pend[a[0]]||0)+(+a[1]||0); }); });
+  var pub=p.publicadas||{}, hechas=p.hechas||{}, hoyF=hoy();
+  var sel=p.refs.filter(function(x){ return !hechas[x[0]]&&!pub[x[0]]; }).slice(0,n);
+  var auxs=usuariosDe(co,"operario").filter(function(u){ return CY.aux[u.id]; }), k=Math.max(1,auxs.length), por=[]; for(var i=0;i<k;i++) por.push([]);
+  var pendT={}, siesaT={};
+  sel.forEach(function(x,i){ var f=r.refs[x[0]], m=S.mae[x[0]]||{}, sies=f?Math.round(f.u):0, pe=Math.round(pend[x[0]]||0); siesaT[x[0]]=sies; if(pe) pendT[x[0]]=pe; por[i%k].push({ref:x[0],desc:x[1],bar:x[2],ue:x[3],total:sies+pe,grupo:m.g||"SIN GRUPO",linea:m.l||"SIN LÍNEA",tipos:x[4]}); });
+  var sid="CI"+hoyF.slice(2).replace(/-/g,"")+"-"+rid(3), titulo="Conteo cíclico "+hoyF.slice(5)+" · "+((ciudadPorCo(co)||{}).nombre||co), tareas=[];
+  por.forEach(function(its,i){ if(!its.length) return; var a=auxs[i]?auxs[i].id:"", ps={}, ss={}; its.forEach(function(it){ ss[it.ref]=siesaT[it.ref]; if(pendT[it.ref]) ps[it.ref]=pendT[it.ref]; });
+    tareas.push(tareaDoc("ciclico",sid,titulo+(k>1&&a?" · "+nombreDe(a):""),co,a,its,{tipo:"CICLICO",modo:"ciego",cont:{},conts:{},foto:r.filas,fotoEn:ahora(),docsN:[],pend:ps,siesa:ss,pendDocs:Object.keys(docs).length})); });
+  try{ await DB.setMany("ops_tareas",tareas); sel.forEach(function(x){ pub[x[0]]=hoyF; }); p.publicadas=pub; await DB.set("ciclico_planes",co,p);
+    var conPend=Object.keys(pendT).length;
+    toast(sel.length+" referencias publicadas"+(auxs.length?" a "+auxs.length+" auxiliares":" (libre)")+(Object.keys(docs).length?" · esperado ajustado con "+Object.keys(docs).length+" documentos sin despachar ("+conPend+" referencias afectadas)":" · sin documentos pendientes de despacho que ajustar"),7000); await cargarCiclico(); }
+  catch(e){ toast("No se pudo publicar: "+(e.message||e)); }
+}
+
+/* ---- cierre e informe: esperado SIESA, pendiente de despacho, esperado ajustado, contado y diferencia ---- */
+async function cyFin(){
+  var d=RC.t.d, its=rcItems(), cont=its.filter(function(i){ return i.ok; }), sin=its.length-cont.length;
+  if(!confirm(cont.length+" referencias contadas"+(sin?" y "+sin+" sin contar (vuelven a quedar pendientes del plan)":"")+". ¿Finalizar el conteo?")) return;
+  var pe=d.pend||{}, ss=d.siesa||{}, cs=d.conts||{};
+  var nov=cont.filter(function(i){ return i.cont!==i.esp; }).map(function(i){ return [i.ref,i.esp,i.cont,i.desc,pe[i.ref]||0,ss[i.ref]!=null?ss[i.ref]:i.esp,(cs[i.ref]||[]).map(function(e){ return e.q+(e.u?"@"+e.u:""); }).join(" + ")]; });
+  try{
+    await DB.patch("ops_tareas",RC.t.id,{estado:"completada",cierreEn:ahora(),finalizadoEn:ahora(),finalizadoPor:S.me.id,cierrePor:S.me.id,nov:nov,ok:cont.length,actualizadoEn:ahora()}); RC.t.d.estado="completada"; RC.t.d.nov=nov; RC.t.d.ok=cont.length;
+    var pr=await DB.get("ciclico_planes",d.co); if(pr){ var pl=pr.datos; pl.hechas=pl.hechas||{}; pl.publicadas=pl.publicadas||{}; its.forEach(function(i){ delete pl.publicadas[i.ref]; if(i.ok) pl.hechas[i.ref]=d.fecha||hoy(); }); await DB.set("ciclico_planes",d.co,pl); }
+    toast("Conteo finalizado: "+cont.length+" contadas, "+nov.length+" con diferencia",5000); render();
+  }catch(e){ toast("No se pudo finalizar: "+(e.message||e)); }
+}
+function cyInforme(){
+  var tareas=CY.full.filter(function(t){ return t.d.estado==="completada"; }), contadas=0, difs=[], falt=0, sobr=0;
+  var clase={}; ((CY.plan&&CY.plan.refs)||[]).forEach(function(r){ clase[r[0]]=r[4]; });
+  tareas.forEach(function(t){ var d=t.d; contadas+=d.ok||0; (d.nov||[]).forEach(function(n){ var dif=n[2]-n[1]; difs.push({fecha:d.fecha,ref:n[0],desc:n[3]||"",esp:n[1],cont:n[2],dif:dif,k:clase[n[0]]||"-",pend:n[4]||0,siesa:n[5]!=null?n[5]:n[1],det:n[6]||""}); if(dif<0) falt+=-dif; else sobr+=dif; }); });
+  return {tareas:tareas.length,contadas:contadas,difs:difs,falt:falt,sobr:sobr,conf:contadas?1-difs.length/contadas:null};
+}
+ACT.cyexcel=function(){
+  var inf=cyInforme();
+  descargarXlsx("Conteo_ciclico_diferencias.xlsx","Diferencias",[["Fecha","Referencia","Descripcion","Clase","Esperado SIESA (u.)","Pendiente de despacho (u.)","Esperado ajustado (u.)","Contado (u.)","Diferencia (u.)","Tipo","Detalle de conteos (cantidad@ubicación)","Nota"]].concat(inf.difs.map(function(x){ return [x.fecha,x.ref,x.desc,x.k,x.siesa,x.pend,x.esp,x.cont,x.dif,x.dif<0?"Faltante":"Sobrante",x.det,x.pend>0?"El esperado incluye "+x.pend+" u. de documentos sin despachar":""]; })));
+};
 
 /* ===== 65_listado.js ===== */
 /* ---------- rutas por poblacion y listado de separacion impreso (para bodegas sin RF ni matriz formal) ---------- */
@@ -3652,10 +3903,35 @@ ACT.sesarch=async function(){
 function histPanelHtml(){
   if(!esCoord()) return "";
   var na=AL.sesiones.filter(function(s){ return HIST.arch[s.id]; }).length, nv=AL.sesiones.filter(function(s){ return !HIST.arch[s.id]&&!sesVigente(s.id); }).length;
-  return '<div class="card"><b>Sesiones anteriores</b><p class="small muted">Las sesiones con más de <select id="histsel" data-act-change="histdias" class="compact" style="display:inline-block;width:auto">'+[1,2,3,5,7,15,30].map(function(n){ return '<option value="'+n+'"'+(HIST.dias===n?' selected':'')+'>'+n+'</option>'; }).join("")+'</select> día(s) <b>se ignoran solas</b> en la revisión del despacho, el enrutador y las tareas de los auxiliares. Hoy hay <b>'+nv+'</b> ignoradas y <b>'+na+'</b> archivadas.</p>'+
+  return '<div class="card"><b>Sesiones anteriores</b><p class="small muted">Las sesiones con más de <select id="histsel" data-act-change="histdias" class="compact" style="display:inline-block;width:auto">'+[1,2,3,5,7,8,15,30].map(function(n){ return '<option value="'+n+'"'+(HIST.dias===n?' selected':'')+'>'+n+'</option>'; }).join("")+'</select> día(s) <b>se ignoran solas</b> en la revisión del despacho, el enrutador y las tareas de los auxiliares. Hoy hay <b>'+nv+'</b> ignoradas y <b>'+na+'</b> archivadas.</p>'+
     '<div class="row" style="flex-wrap:wrap"><button class="btn ghost sm" data-act="alarchant">Archivar las de días anteriores</button><button class="btn ghost sm" data-act="alarchcomp">Archivar las completadas</button><button class="btn ghost sm" data-act="alver">'+(HIST.ver?'Ocultar archivadas':'Ver archivadas ('+na+')')+'</button></div>'+
     (HIST.ver&&na?'<div class="row" style="flex-wrap:wrap;margin-top:6px"><button class="btn ghost sm" data-act="alrestall">Restaurar todas</button><button class="btn ghost sm" style="color:#c0392b;border-color:#c0392b" data-act="aldelarch">Eliminar las archivadas</button></div>':'')+'</div>';
 }
+
+/* ===== 66e_tareas_cierre.js ===== */
+/* ====================== CIERRE OBLIGATORIO DE TAREAS ======================
+   Una tarea solo se cierra cuando el auxiliar pulsa «Finalizar tarea». Una orden de trabajo es VIGENTE mientras tenga tareas sin cerrar.
+   Si quedan referencias sin marcar, la observación es obligatoria. El coordinador/supervisor puede reabrir una tarea cerrada. */
+ACT.tbver=function(el,d){ TB.ver=d("v"); render(); };
+ACT.finalizartarea=async function(){
+  if(!W||W.ro) return; var a=avanceW(), obs="";
+  if(!(a.tot>0)){ toast("La tarea no tiene líneas"); return; }
+  if(a.pend>0){
+    obs=String(prompt("Quedan "+a.pend+" referencias sin marcar. Escribe por qué las dejas pendientes (obligatorio) para finalizar:","")||"").trim();
+    if(obs.length<3){ toast("Para finalizar con pendientes escribe la observación, o marca las referencias",4000); return; }
+  } else if(!confirm("¿Finalizar la tarea? Después ya no se puede modificar: solo el coordinador la puede reabrir.")) return;
+  try{
+    clearTimeout(wTimer); wTimer=null; await enviarW();
+    var c={estado:"completada",finalizadoEn:ahora(),finalizadoPor:S.me.id,actualizadoEn:ahora()}; if(obs){ c.obsCierre=obs; c.pendCierre=a.pend; }
+    await DB.patch("ops_tareas",W.id,c); Object.assign(W.d,c); W.ro=true; toast("Tarea finalizada",3000); render();
+  }catch(e){ toast("No se pudo finalizar: "+(e.message||e),4500); }
+};
+ACT.reabrirtarea=async function(){
+  if(!W||!esCoord()||W.d.estado!=="completada") return;
+  if(!confirm("¿Reabrir esta tarea? Vuelve a quedar en curso para que el auxiliar la termine y la finalice de nuevo.")) return;
+  try{ var c={estado:"en_curso",finalizadoEn:null,reabiertoEn:ahora(),reabiertoPor:S.me.id,actualizadoEn:ahora()}; await DB.patch("ops_tareas",W.id,c); Object.assign(W.d,c); toast("Tarea reabierta"); render(); }
+  catch(e){ toast("No se pudo reabrir: "+(e.message||e),4500); }
+};
 
 /* ===== 67_ubicaciones.js ===== */
 /* ====================== UBICACIONES: mapa de la bodega construido por los auxiliares ======================
@@ -4022,7 +4298,7 @@ VIEWS.vehiculos=function(){
   var co=coActual(), ciudad=(ciudadPorCo(co)||{nombre:co}).nombre, r=resumenVeh(), lista=vehFiltrados();
   var cab=selectorCiudad("vhco")+'<h1>Vehículos · '+esc(ciudad)+'</h1><p class="muted small">Se alimenta solo: cada placa que llega en una planilla se registra aquí y queda pendiente hasta completar sus datos. Lo que guardes aquí no se vuelve a preguntar.</p>'+(VH.err?'<div class="hint warn">'+esc(VH.err)+'</div>':'');
   var side='<div class="kpis kp2"><div class="kpi"><b>'+nf(S.vehList.length)+'</b><span>Vehículos</span></div><div class="kpi"><b>'+nf(r.inc)+'</b><span>Incompletos</span></div><div class="kpi"><b>'+nf(r.al)+'</b><span>Por vencer</span></div></div>'+
-    '<div class="sp"></div><button class="btn gold block" data-act="vhnuevo">+ Agregar vehículo</button><div class="sp"></div>'+BTN_BORRAR+'data-act="vhborrar" '+(lista.length?'':'disabled')+'>Eliminar los '+nf(lista.length)+' de la lista</button>'+
+    '<div class="sp"></div><button class="btn gold block" data-act="vhnuevo">+ Agregar vehículo</button><div class="sp"></div><button class="btn ghost block" data-act="vhtransp">Cargar transportadoras (Excel)</button><div class="sp"></div>'+BTN_BORRAR+'data-act="vhborrar" '+(lista.length?'':'disabled')+'>Eliminar los '+nf(lista.length)+' de la lista</button>'+
     '<label class="lb">Buscar</label><input type="search" id="vhq" placeholder="Placa o conductor" value="'+esc(VH.q)+'">'+
     '<div class="hint warn" style="margin-top:10px"><b>Dato personal:</b> el nombre del conductor es un dato personal. No se pide la cédula. Mientras la base de pruebas siga abierta, evita registrar más datos personales de los necesarios.</div>';
   var main=alertaVehHtml()+lista.map(function(v){ var d=v.d, f=faltasVeh(d), s=estadoDoc(d.soat), t=estadoDoc(d.tecno), m=estadoDoc(d.manip);
