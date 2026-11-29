@@ -254,6 +254,21 @@ body.compacto .sheet{padding:12px 14px calc(14px + env(safe-area-inset-bottom))}
   .kpi span{font-size:9.5px;letter-spacing:0}
 }
 
+/* ---- Maestro: tabla editable ---- */
+.mt-scroll{overflow:auto;max-height:72vh;border:1px solid #ddd5c2;border-radius:8px;background:#fff}
+table.mt{border-collapse:separate;border-spacing:0;font-size:13px;min-width:1150px;width:100%}
+table.mt th{position:sticky;top:0;background:#f4efe4;z-index:2;text-align:left;padding:6px 8px;font-size:11.5px;white-space:nowrap;border-bottom:1px solid #d9d2c0}
+table.mt td{padding:2px 3px;border-bottom:1px solid #eee;vertical-align:middle}
+table.mt .mt-ref{position:sticky;left:0;background:#faf7ef;z-index:1;padding:4px 8px;font-weight:700;white-space:nowrap}
+table.mt th.mt-ref{z-index:3}
+table.mt .mt-est{white-space:nowrap;font-size:12px}
+input.mc{width:100%;min-width:60px;box-sizing:border-box;border:1px solid transparent;background:transparent;padding:5px 6px;font-size:13px;border-radius:4px;margin:0;color:inherit}
+input.mc:hover{border-color:#d6cfbd}
+input.mc:focus{border-color:#8a6d2b;background:#fffdf5;outline:none}
+input.mc.falta{background:#fdecea}
+input.mc.ok{background:#e3f4e6}
+input.mc.err{background:#f9d6d2}
+
 </style>
 </head>
 <body>
@@ -1539,7 +1554,7 @@ function hojaProducto(k){
     '<label class="lb">Grupo shopper</label><input id="mpG" type="text" value="'+esc(d.g||"")+'">'+
     '<label class="lb">Línea proveedor</label><input id="mpL" type="text" value="'+esc(d.l||"")+'">'+
     '<div class="row"><div class="grow"><label class="lb">Volumen individual</label><input id="mpVi" type="number" step="any" value="'+esc(d.vi||"")+'"></div><div class="grow"><label class="lb">Volumen embalaje</label><input id="mpVe" type="number" step="any" value="'+esc(d.ve||"")+'"></div></div>'+
-    alertEmp+histHtml+'<div class="sp"></div><button class="btn gold block" id="mpOk">Guardar</button><div class="sp"></div><button class="btn ghost block" id="mpX">Cancelar</button>'+(nuevo?'':'<div class="sp"></div><button class="btn red block" id="mpDel">Eliminar producto</button>'));
+    alertEmp+histHtml+((d.hist&&d.hist.length)?'<details><summary class="small muted">Últimos cambios ('+d.hist.length+')</summary>'+d.hist.slice(-8).reverse().map(function(h){ return '<p class="small muted" style="margin:2px 0">'+esc(String(h.en||"").slice(0,16).replace("T"," "))+' · '+esc(nombreDe(h.por)||h.por)+' · '+esc(h.c)+': '+esc(h.de===""?"(vacío)":h.de)+' → '+esc(h.a===""||h.a===0?"(vacío)":h.a)+'</p>'; }).join("")+'</details>':"")+'<div class="sp"></div><button class="btn gold block" id="mpOk">Guardar</button><div class="sp"></div><button class="btn ghost block" id="mpX">Cancelar</button>'+(nuevo?'':'<div class="sp"></div><button class="btn red block" id="mpDel">Eliminar producto</button>'));
   $("#mpX",bg).onclick=cerrarSheet;
   var resolver=async function(acepta){
     try{ var o=Object.assign({},d); if(acepta){ o.histEmpaque=(d.histEmpaque||[]).concat([{de:d.u,a:d.empaqueNuevo,fecha:ahora(),por:S.me.id}]); o.u=d.empaqueNuevo; } else { o.empaqueIgnorado=d.empaqueNuevo; } o.empaqueNuevo=0; o.actualizadoEn=ahora(); await DB.set("maestro",k,o); S.mae[k]=o; cerrarSheet(); toast(acepta?"Empaque actualizado a "+o.u:"Se mantiene el empaque de "+o.u); render(); }
@@ -3822,7 +3837,7 @@ function maeFiltrados(){
     var d=S.mae[k], f=faltasMae(d);
     if(MA.f==="emp"&&!d.empaqueNuevo) return false; if(MA.f==="inc"&&!f.length) return false; if(MA.f==="desc"&&f.indexOf("descripción")<0) return false; if(MA.f==="barras"&&f.indexOf("barras")<0) return false;
     if(MA.f==="gl"&&f.indexOf("grupo")<0&&f.indexOf("línea")<0) return false; if(MA.f==="pv"&&f.indexOf("peso")<0&&f.indexOf("volumen")<0) return false;
-    return !q||normH(k+" "+(d.d||"")).indexOf(q)>=0;
+    return !q||normH(k+" "+(d.d||"")+" "+(d.b||"")+" "+(d.g||"")+" "+(d.l||"")).indexOf(q)>=0;
   }).sort(ordenRef);
 }
 VIEWS.maestro=function(){
@@ -3832,16 +3847,16 @@ VIEWS.maestro=function(){
   var lista=maeFiltrados(), sinCero=ks.filter(function(k){ return /^\d{1,5}$/.test(k); }).length;
   var cab='<h1>Maestro de productos</h1><p class="muted small">Compartido por las 5 ciudades. Se alimenta solo: cada referencia nueva que llegue en un listado se registra aquí y queda pendiente hasta completar sus datos.</p>';
   var fl=[["todos","Todos"],["emp","Cambio de empaque ("+nf(c.emp)+")"],["inc","Incompletos ("+nf(c.inc)+")"],["desc","Sin descripción ("+nf(c.desc)+")"],["barras","Sin barras ("+nf(c.barras)+")"],["gl","Sin grupo/línea ("+nf(c.gl)+")"],["pv","Sin peso/volumen ("+nf(c.pv)+")"]];
-  var side='<div class="kpis kp2"><div class="kpi"><b>'+nf(ks.length)+'</b><span>Productos</span></div><div class="kpi"><b>'+nf(c.inc)+'</b><span>Incompletos</span></div><div class="kpi"><b>'+nf(ks.length-c.inc)+'</b><span>Completos</span></div></div>'+
+  var side='<div class="kpis kp2"><div class="kpi"><b id="mkTot">'+nf(ks.length)+'</b><span>Productos</span></div><div class="kpi"><b id="mkInc">'+nf(c.inc)+'</b><span>Incompletos</span></div><div class="kpi"><b id="mkCom">'+nf(ks.length-c.inc)+'</b><span>Completos</span></div></div>'+
     '<div class="sp"></div><button class="btn gold block" data-act="maenuevo">+ Agregar producto</button><div class="sp"></div><button class="btn ghost block" data-act="maeexportar">Descargar la lista (Excel)</button><div class="sp"></div>'+BTN_BORRAR+'data-act="maeborrar" '+(lista.length?'':'disabled')+'>Eliminar los '+nf(lista.length)+' de la lista</button>'+
     (sinCero?'<div class="hint warn" style="margin-top:10px"><b>'+nf(sinCero)+' códigos sin ceros a la izquierda</b> (11204 en vez de 011204).<div class="sp"></div><button class="btn sm" data-act="maecorregir">Corregir códigos</button></div>':'')+
     '<label class="lb">Mostrar</label><div class="seg vseg">'+fl.map(function(f){ return '<span class="chip btn2 '+(MA.f===f[0]?"sel":"")+'" data-act="mafiltro" data-f="'+f[0]+'">'+f[1]+'</span>'; }).join("")+'</div>'+
-    '<label class="lb">Buscar</label><input type="search" id="maq" placeholder="Referencia o descripción" value="'+esc(MA.q)+'">'+
-    '<div class="sp"></div><div class="card gold"><b>Cargar maestro (Excel)</b><p class="small muted">Columnas: Referencia, Descripción, Código de barras, Factor U.M., GRUPO SHOPPER, LINEA PROVEEDOR, 001-PESO INDIVIDUAL y dimensiones. También acepta la hoja MAESTRO con U.M. y Desc. U.M. Completa lo que falte sin borrar lo existente.</p><button class="btn block" data-act="maecargar">Cargar maestro</button><div class="sp"></div><button class="btn ghost sm" data-act="plantilla" data-t="maestro">Descargar plantilla</button></div>'+
+    '<label class="lb">Buscar</label><input type="search" id="maq" placeholder="Referencia, descripción, barras, grupo o línea" value="'+esc(MA.q)+'">'+
+    '<div class="sp"></div><details class="card gold"><summary><b>Carga masiva (Excel) · opcional</b></summary><p class="small muted">Para cambios grandes. Para ajustes puntuales edita directamente en la tabla. Columnas: Referencia, Descripción, Código de barras, Factor U.M., GRUPO SHOPPER, LINEA PROVEEDOR, 001-PESO INDIVIDUAL y dimensiones. Completa lo que falte sin borrar lo existente.</p><button class="btn block" data-act="maecargar">Cargar maestro</button><div class="sp"></div><button class="btn ghost sm" data-act="plantilla" data-t="maestro">Descargar plantilla</button></details>'+
     '<div class="sp"></div><button class="btn ghost block" data-act="maerefrescar">Actualizar desde la nube</button>';
-  var main='<p class="small muted">'+nf(lista.length)+' productos'+(lista.length>MAN?' (se muestran '+MAN+')':'')+'</p>'+lista.slice(0,MAN).map(function(k){ var d=S.mae[k], f=faltasMae(d);
-    return '<button class="task" data-act="maeabrir" data-k="'+esc(k)+'"><div class="tt"><b class="mono">'+esc(k)+'</b>'+(f.length?'<span class="chip st-nov">Falta: '+esc(f.slice(0,3).join(", "))+(f.length>3?"…":"")+'</span>':'<span class="chip st-ok">Completo</span>')+'</div><div class="sub">'+esc(d.d||"(sin descripción)")+'</div><div class="mini"><span class="chip">Emp. '+esc(d.u||1)+'</span>'+(d.empaqueNuevo?'<span class="chip st-nov">Cambió a '+esc(d.empaqueNuevo)+'</span>':"")+(d.g?'<span class="chip">'+esc(d.g)+'</span>':'')+(d.l?'<span class="chip">'+esc(d.l)+'</span>':'')+'</div></button>'; }).join("")+
-    (lista.length>MAN?'<button class="btn ghost block" data-act="maemas">Ver 100 más</button>':'')+(lista.length?'':'<div class="empty">No hay productos con este filtro.</div>');
+  var main='<p class="small muted">'+nf(lista.length)+' productos'+(lista.length>MAN?' (se muestran '+MAN+')':'')+' · Edita directo en la tabla: se guarda al salir de la celda o con Enter (que baja a la siguiente fila) y vale para las 5 ciudades.</p>'+
+    (lista.length?mcTablaHtml(lista.slice(0,MAN)):'<div class="empty">No hay productos con este filtro.</div>')+
+    (lista.length>MAN?'<button class="btn ghost block" data-act="maemas">Ver 100 más</button>':'');
   layoutAdmin(cab,side,main); enlazarBuscador("maq",function(v){ MA.q=v; MAN=100; });
 };
 ACT.maemas=function(){ MAN+=100; render(); };
@@ -3985,6 +4000,100 @@ ACT.usborrar=async function(){
   try{ toast("Eliminando…",6000); await borrarIdsDe("usuarios",ls.map(function(u){ return u.id; }),false); await cargarUsuarios(); toast(nf(ls.length)+" usuarios eliminados"); render(); }
   catch(e){ toast("No se pudo eliminar: "+(e.message||e),4500); }
 };
+
+/* ===== 70b_maestro_tabla.js ===== */
+/* ====================== MAESTRO COMO TABLA EDITABLE ======================
+   Una fila por referencia y una columna por criterio. Cada celda se guarda sola al salir de ella (o con Enter, que baja a la
+   siguiente fila: sirve para pistolear barras de arriba abajo). Se guarda SOLO el campo cambiado (DB.patch), así dos personas
+   no se pisan entre sí. El maestro es compartido por las 5 ciudades: el cambio vale para todas.
+   Cada cambio deja registro (campo, valor anterior, valor nuevo, quién, cuándo) en d.hist (últimos 20) y en actualizadoPor/En. */
+var MC_COLS=[
+  {k:"d", t:"Descripción",     tipo:"txt", w:260},
+  {k:"b", t:"Código de barras",tipo:"bar", w:140},
+  {k:"u", t:"U.M. (und/caja)", tipo:"int", w:80},
+  {k:"g", t:"Grupo shopper",   tipo:"txt", w:150, lista:"mcGr"},
+  {k:"l", t:"Línea proveedor", tipo:"txt", w:150, lista:"mcLi"},
+  {k:"p", t:"Peso ind. (kg)",  tipo:"num", w:90},
+  {k:"vi",t:"Vol. individual", tipo:"num", w:100},
+  {k:"ve",t:"Vol. embalaje",   tipo:"num", w:100}
+];
+function mcFalta(d,c){
+  d=d||{};
+  if(c==="d") return !d.d; if(c==="b") return !d.b;
+  if(c==="g") return !d.g||/^SIN /i.test(d.g); if(c==="l") return !d.l||/^SIN /i.test(d.l);
+  if(c==="p") return !(d.p>0);
+  if(c==="vi"||c==="ve") return !(d.vi>0||d.ve>0);
+  return false;
+}
+function mcEstadoHtml(d){
+  var f=faltasMae(d);
+  return (f.length?'<span class="chip st-nov">Falta: '+esc(f.slice(0,3).join(", "))+(f.length>3?"…":"")+'</span>':'<span class="chip st-ok">Completo</span>')+(d.empaqueNuevo?'<span class="chip st-nov" title="El último listado trae otro empaque">Empaque → '+esc(d.empaqueNuevo)+'</span>':'');
+}
+function mcFilaHtml(k){
+  var d=S.mae[k]||{};
+  return '<tr data-k="'+esc(k)+'"><td class="mt-ref mono">'+esc(k)+'</td>'+MC_COLS.map(function(c){
+    var v=d[c.k]; if(v==null||(v===0&&c.tipo!=="int")) v="";
+    return '<td style="min-width:'+c.w+'px"><input class="mc'+(mcFalta(d,c.k)?' falta':'')+'" data-k="'+esc(k)+'" data-c="'+c.k+'" value="'+esc(v)+'"'+(c.lista?' list="'+c.lista+'"':'')+(c.tipo==="bar"||c.tipo==="int"?' inputmode="numeric"':c.tipo==="num"?' inputmode="decimal"':'')+' autocomplete="off"></td>';
+  }).join("")+'<td class="mt-est">'+mcEstadoHtml(d)+'</td><td><button class="btn ghost sm" data-act="maeabrir" data-k="'+esc(k)+'" title="Empaque, historial y eliminar">⋯</button></td></tr>';
+}
+function mcTablaHtml(ks){
+  var gr={}, li={}; Object.keys(S.mae).forEach(function(k){ var d=S.mae[k]; if(d.g&&!/^SIN /i.test(d.g)) gr[d.g]=1; if(d.l&&!/^SIN /i.test(d.l)) li[d.l]=1; });
+  var dl=function(id,o){ return '<datalist id="'+id+'">'+Object.keys(o).sort().map(function(x){ return '<option value="'+esc(x)+'">'; }).join("")+'</datalist>'; };
+  return '<div class="mt-scroll"><table class="mt"><thead><tr><th class="mt-ref">Referencia</th>'+MC_COLS.map(function(c){ return '<th>'+c.t+'</th>'; }).join("")+'<th>Estado</th><th></th></tr></thead><tbody>'+ks.map(mcFilaHtml).join("")+'</tbody></table></div>'+dl("mcGr",gr)+dl("mcLi",li);
+}
+function mcKpis(){
+  var ks=Object.keys(S.mae), inc=ks.filter(function(k){ return faltasMae(S.mae[k]).length; }).length;
+  var a=$("#mkTot"), b=$("#mkInc"), c=$("#mkCom"); if(a) a.textContent=nf(ks.length); if(b) b.textContent=nf(inc); if(c) c.textContent=nf(ks.length-inc);
+}
+var MC_Q=Promise.resolve();
+function mcNz(v){ return v==null||v===0?"":String(v); }
+/* valida el texto escrito en la celda; devuelve {v:valor} o {err:mensaje} */
+function mcValidar(col,raw){
+  raw=String(raw==null?"":raw).trim();
+  if(col.tipo==="txt") return {v:raw};
+  if(col.tipo==="bar"){ var b=raw.replace(/\s+/g,""); if(b&&!/^\d{6,14}$/.test(b)) return {err:"El código de barras debe tener solo números (6 a 14 dígitos)"}; return {v:b}; }
+  if(raw==="") return col.tipo==="int"?{err:"La unidad de empaque debe ser 1 o más"}:{v:0};
+  var x=parseFloat(raw.replace(",",".")); if(isNaN(x)||x<0||!/^[0-9]*[.,]?[0-9]+$/.test(raw)) return {err:"Escribe un número válido (sin letras)"};
+  if(col.tipo==="int"){ x=Math.round(x); if(x<1) return {err:"La unidad de empaque debe ser 1 o más"}; }
+  return {v:x};
+}
+async function mcGuardar(inp){
+  var k=inp.getAttribute("data-k"), c=inp.getAttribute("data-c"), d=S.mae[k], col=MC_COLS.filter(function(x){ return x.k===c; })[0];
+  if(!d||!col) return;
+  var r=mcValidar(col,inp.value), prev=d[c];
+  var volver=function(){ inp.value=mcNz(prev); };
+  if(r.err){ inp.classList.add("err"); toast(r.err,3500); setTimeout(function(){ inp.classList.remove("err"); volver(); },900); return; }
+  if(mcNz(r.v)===mcNz(prev)){ inp.value=mcNz(r.v); return; }
+  if(col.tipo==="bar"&&r.v){
+    var otro=Object.keys(S.mae).filter(function(x){ return x!==k&&S.mae[x].b===r.v; })[0];
+    if(otro&&!confirm("Ese código de barras ya lo tiene la referencia "+otro+" ("+(S.mae[otro].d||"sin descripción")+").\n\n¿Guardarlo igual en "+k+"?")){ volver(); return; }
+  }
+  var cambios={}; cambios[c]=r.v; cambios.actualizadoEn=ahora(); cambios.actualizadoPor=S.me.id;
+  cambios.hist=(d.hist||[]).concat([{c:c,de:prev==null?"":prev,a:r.v,por:S.me.id,en:ahora()}]).slice(-20);
+  if(c==="u"&&prev>0&&r.v!==prev){ cambios.histEmpaque=(d.histEmpaque||[]).concat([{de:prev,a:r.v,fecha:ahora(),por:S.me.id}]); cambios.empaqueNuevo=0; }
+  try{
+    await DB.patch("maestro",k,cambios);
+    S.mae[k]=Object.assign({},S.mae[k],cambios); try{ LS.set("ops_mae",S.mae); }catch(e){}
+    inp.value=mcNz(r.v); inp.classList.remove("falta","err"); inp.classList.add("ok"); setTimeout(function(){ inp.classList.remove("ok"); },1100);
+    var tr=inp.closest("tr"); if(tr){
+      MC_COLS.forEach(function(cc){ var i2=tr.querySelector('input[data-c="'+cc.k+'"]'); if(i2) i2.classList.toggle("falta",mcFalta(S.mae[k],cc.k)); });
+      var est=tr.querySelector(".mt-est"); if(est) est.innerHTML=mcEstadoHtml(S.mae[k]);
+    }
+    mcKpis();
+  }catch(e){ volver(); inp.classList.add("err"); setTimeout(function(){ inp.classList.remove("err"); },1200); toast("No se pudo guardar: "+(e.message||e),4500); }
+}
+document.addEventListener("change",function(e){
+  var t=e.target; if(!t||!t.classList||!t.classList.contains("mc")) return;
+  if(!esAdmin()){ toast("Solo el administrador edita el maestro"); return; }
+  MC_Q=MC_Q.then(function(){ return mcGuardar(t); }).catch(function(){});
+});
+document.addEventListener("keydown",function(e){
+  var t=e.target; if(!t||!t.classList||!t.classList.contains("mc")) return;
+  if(e.key==="Enter"){
+    e.preventDefault(); var tr=t.closest("tr"), nx=tr&&tr.nextElementSibling, c=t.getAttribute("data-c");
+    t.blur(); if(nx){ var n=nx.querySelector('input[data-c="'+c+'"]'); if(n){ n.focus(); try{ n.select(); }catch(x){} } }
+  } else if(e.key==="Escape"){ var k=t.getAttribute("data-k"), c2=t.getAttribute("data-c"); t.value=mcNz((S.mae[k]||{})[c2]); t.blur(); }
+});
 
 /* ===== 99_boot.js ===== */
 /* ---------- eventos, carga al entrar a cada pantalla, actualizacion automatica y arranque ---------- */
