@@ -1024,12 +1024,14 @@ VIEWS.tablero=function(){
   if(!TB.datos){ app(h+'<div class="empty">Cargando avance…</div>'); return; }
   if(TB.ver==="cer"){
     var q=normH(TB.q||""), cs=(TB.cerr||[]).filter(function(t){ var d=t.datos; return (TB.mod==="todos"||d.modulo===TB.mod)&&(!q||normH((d.titulo||"")+" "+(d.asignadoNombre||"")+" "+(d.fecha||"")).indexOf(q)>=0); }).sort(function(a,b){ return String(b.datos.finalizadoEn||"").localeCompare(String(a.datos.finalizadoEn||"")); });
-    h+='<input type="search" id="tbq" placeholder="Buscar por planilla, placa, auxiliar o fecha" value="'+esc(TB.q||"")+'" style="margin:8px 0"><p class="small muted">'+cs.length+' tareas cerradas en los últimos 8 días (solo lectura).</p>';
-    h+=cs.map(function(t){ var d=t.datos; return '<div class="card" style="cursor:pointer" data-act="vertarea" data-id="'+esc(t.id)+'"><div class="row"><span class="chip info">'+esc(MODULO_LABEL[d.modulo]||d.modulo)+'</span><b class="grow small">'+esc(d.titulo)+'</b>'+estadoChip("completada")+'</div><div class="small muted">'+esc(d.asignadoNombre||"Sin asignar")+' · '+esc(String(d.finalizadoEn||"").slice(0,16).replace("T"," "))+' · '+((d.ok||0)+(d.parc||0)+(d.no||0))+' de '+(d.total||0)+' referencias'+((d.parc||d.no)?' · '+(d.parc||0)+' parciales, '+(d.no||0)+' sin stock':'')+(d.obsCierre?' · con observación':'')+'</div></div>'; }).join("")||'<div class="empty">No hay tareas cerradas con este filtro.</div>';
+    var semC=(TB.mod==="todos"||TB.mod==="semaforo")?(TB.datos.sem||[]).filter(function(x){ return estadoSem(x)==="completada"&&(!q||normH(x.titulo||"").indexOf(q)>=0); }):[];
+    h+='<input type="search" id="tbq" placeholder="Buscar por planilla, placa, auxiliar o fecha" value="'+esc(TB.q||"")+'" style="margin:8px 0"><p class="small muted">'+(cs.length+semC.length)+' tareas cerradas en los últimos 8 días (solo lectura).</p>';
+    h+=semC.map(function(x){ return '<div class="card"><div class="row"><span class="chip info">Semáforos</span><b class="grow small">'+esc(x.titulo)+'</b>'+estadoChip("completada")+'</div><div class="small muted">'+x.final+' de '+x.total+' referencias asignadas</div></div>'; }).join("");
+    h+=cs.map(function(t){ var d=t.datos; return '<div class="card" style="cursor:pointer" data-act="vertarea" data-id="'+esc(t.id)+'"><div class="row"><span class="chip info">'+esc(MODULO_LABEL[d.modulo]||d.modulo)+'</span><b class="grow small">'+esc(d.titulo)+'</b>'+estadoChip("completada")+'</div><div class="small muted">'+esc(d.asignadoNombre||"Sin asignar")+' · '+esc(String(d.finalizadoEn||"").slice(0,16).replace("T"," "))+' · '+((d.ok||0)+(d.parc||0)+(d.no||0))+' de '+(d.total||0)+' referencias'+((d.parc||d.no)?' · '+(d.parc||0)+' parciales, '+(d.no||0)+' sin stock':'')+(d.obsCierre?' · con observación':'')+'</div></div>'; }).join("")||(semC.length?'':'<div class="empty">No hay tareas cerradas con este filtro.</div>');
     app(h); enlazarBuscador("tbq",function(v){ TB.q=v; }); return;
   }
   var tareas=TB.datos.tareas.filter(function(t){ return TB.mod==="todos"||t.datos.modulo===TB.mod; });
-  var sem=(TB.mod==="todos"||TB.mod==="semaforo")?TB.datos.sem:[];
+  var sem=(TB.mod==="todos"||TB.mod==="semaforo")?TB.datos.sem.filter(function(x){ return estadoSem(x)!=="completada"; }):[];
   var n={pendiente:0,en_curso:0,completada:0}, tot=0, hec=0;
   tareas.forEach(function(t){ var d=t.datos, hh=(d.ok||0)+(d.parc||0)+(d.no||0); n[d.estado||calcEstado(d.total,hh)]++; tot+=d.total||0; hec+=hh; });
   sem.forEach(function(x){ n[estadoSem(x)]++; tot+=x.total; hec+=x.final; });
