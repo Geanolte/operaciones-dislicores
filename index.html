@@ -281,6 +281,17 @@ input.ofcc{box-sizing:border-box;padding:5px 6px;font-size:13px;border:1px solid
 .semframe{width:100%;height:calc(100vh - 118px);height:calc(100dvh - 118px);min-height:420px;border:0;display:block;background:#fff}
 .semfoot{padding:6px 12px;text-align:center}
 
+/* ---- Enrutador: hoja ---- */
+.erpanel{position:sticky;top:0;z-index:30;background:var(--card,#fff);border:1px solid #d9d2c0;border-radius:10px;padding:8px 10px;margin:8px 0;box-shadow:0 2px 8px #0002}
+table.mt tbody tr.ersel td{background:#fff3cd !important}
+table.mt tbody tr.erasig td{color:#7a746a}
+table.mt tbody tr{cursor:pointer}
+button.erf{border:1px solid transparent;background:transparent;border-radius:4px;padding:0 4px;cursor:pointer;font-size:12px;color:#8a6d2b}
+button.erf.act{background:#8a6d2b;color:#fff}
+.ers{user-select:none}
+.erpop{position:fixed;z-index:80;background:#fff;color:#111;border:1px solid #b9b19c;border-radius:8px;padding:8px;max-height:60vh;overflow:auto;box-shadow:0 8px 28px #0004;min-width:230px;max-width:320px}
+@media (max-width:700px){ .erpanel{position:static} }
+
 </style>
 </head>
 <body>
@@ -2992,6 +3003,216 @@ ACT.erdelpub=async function(el,d){
     await DB.del("ops_rutas",r.id); ER.rutas=ER.rutas.filter(function(x){ return x!==r; }); await limpiarResiduos(co,true);
     toast("Carga eliminada"+(n?" junto con "+n+" cargue"+(n>1?"s":""):"")); cargarEnr();
   }catch(e){ toast("No se pudo eliminar: "+(e.message||e),8000); }
+};
+
+/* ===== 63b_enrutador_hoja.js ===== */
+/* ====================== ENRUTADOR · HOJA DE ENRUTAMIENTO (tramo 2) ======================
+   Los documentos se ven como una hoja de Excel (una fila por documento) con filtros de varias opciones por columna, orden por cualquier columna,
+   selección con casillas (Mayús para rangos) y asignación de vehículo (placa + carga) desde la misma hoja. Arriba, «Carga seleccionada» con el peso
+   aproximado (kg) y la cubicación (m³) mientras se enruta, y una guía de lo que falta por enrutar. Filtro A / Filtro B se pueden escribir por lote.
+   Se reutilizan cargarEnr, docMedidas, sumaDocs, docEnRuta, docAlistado, medidorHtml y las acciones de las cargas armadas (publicar, aparte, quitar). */
+var ER_COLS=[
+  {k:"fec", t:"Fecha", w:92, on:1},
+  {k:"bod", t:"Bodega", w:84, on:0},
+  {k:"id",  t:"Nro documento", w:132, on:1},
+  {k:"cli", t:"Cliente", w:240, on:1},
+  {k:"ped", t:"Pedido", w:124, on:1},
+  {k:"nota",t:"Notas", w:260, on:1},
+  {k:"ciu", t:"Ciudad", w:120, on:1},
+  {k:"barr",t:"Barrio", w:130, on:1},
+  {k:"dir", t:"Dirección", w:210, on:0},
+  {k:"pago",t:"Condición de pago", w:160, on:0},
+  {k:"cor", t:"Ruta", w:110, on:1},
+  {k:"cj",  t:"Cajas", w:70, on:1, num:1},
+  {k:"kg",  t:"Kg", w:74, on:1, num:1},
+  {k:"m3",  t:"m³", w:70, on:1, num:1},
+  {k:"val", t:"Valor", w:112, on:1, num:1},
+  {k:"fa",  t:"Filtro A", w:100, on:1},
+  {k:"fb",  t:"Filtro B", w:100, on:1},
+  {k:"ali", t:"Alistado", w:126, on:1},
+  {k:"veh", t:"Vehículo", w:160, on:1}
+];
+var ER_SIN="(sin asignar)";
+function erColsOn(){ var s=null; try{ s=JSON.parse(LS.raw("ops_er_cols")||"null"); }catch(e){} return ER_COLS.filter(function(c){ return s?s.indexOf(c.k)>=0||c.k==="id":c.on; }); }
+function erFilas(){
+  return Object.keys(ER.docs).map(function(id){ var d=ER.docs[id]||{}, m=docMedidas(id), rt=docEnRuta(id), al=docAlistado(id);
+    return {id:id,fec:d.fec||fechaDeSid(d.sid)||"",bod:d.bod||"",cli:d.cli||"",ped:d.ped||"",nota:d.nota||"",ciu:d.ciu||"SIN CIUDAD",barr:d.barr||"",dir:d.dir||"",pago:d.pago||"",
+      cor:rutaDe(d.ciu||""),cj:m.cj||0,kg:m.kg||0,m3:m.m3||0,val:d.v||0,vt:d.vt||"",fa:d.fa||"",fb:d.fb||"",ali:al===true?"Alistado":al===false?"En alistamiento":"Sin estado",
+      veh:rt?(rt.d.placa+" · carga "+rt.d.carga+(rt.d.estado==="publicada"?" ✔":"")):ER_SIN,rt:rt}; });
+}
+function erFiltradas(todas){
+  ER.fil=ER.fil||{}; var q=normH(ER.q);
+  var rs=todas.filter(function(r){
+    if(ER.ocultar&&r.rt) return false;
+    for(var c in ER.fil){ var f=ER.fil[c]; if(f&&Object.keys(f).length&&!f[String(r[c])]) return false; }
+    return !q||normH(r.id+" "+r.cli+" "+r.ped+" "+r.nota+" "+r.ciu+" "+r.barr+" "+r.fa+" "+r.fb).indexOf(q)>=0;
+  });
+  var s=ER.sort||{c:"ciu",d:1}, col=ER_COLS.filter(function(x){ return x.k===s.c; })[0]||{};
+  rs.sort(function(a,b){ var x=a[s.c], y=b[s.c], r=col.num?((+x)-(+y)):String(x).localeCompare(String(y),undefined,{numeric:true,sensitivity:"base"}); return (r*(s.d||1))||String(a.id).localeCompare(String(b.id),undefined,{numeric:true}); });
+  return rs;
+}
+function erSelIds(){ return Object.keys(ER.sel||{}).filter(function(i){ return ER.docs[i]; }); }
+function erTotSel(){ var ids=erSelIds(), t=sumaDocs(ids), v=0; ids.forEach(function(i){ v+=(ER.docs[i]||{}).v||0; }); t.val=v; t.n=ids.length; return t; }
+function erPanelHtml(){
+  var ids=erSelIds(), t=erTotSel(), placas=S.vehList.map(function(v){ return v.d.placa; }).filter(Boolean).sort();
+  var placa=ER.placa||"", carga=parseInt(ER.carga||1,10)||1, rid=placa?rutaId(hoy(),placa,carga):"", ex=rid?ER.rutas.filter(function(r){ return r.id===rid; })[0]:null;
+  var base=ex?ex.d.docs:[], total=sumaDocs(base.concat(ids.filter(function(i){ return base.indexOf(i)<0; })));
+  var h='<div class="row" style="flex-wrap:wrap;align-items:baseline;gap:6px 14px"><b style="font-size:15px">Carga seleccionada</b><span class="chip">'+t.n+' documento'+(t.n===1?'':'s')+'</span>'+
+    '<span style="font-size:16px"><b>'+nf(t.kg)+' kg</b> <small class="muted">aprox.</small></span><span style="font-size:16px">Cubica <b>'+nf(t.m3,1)+' m³</b></span>'+
+    '<span class="small muted">'+nf(t.cj)+' cajas · '+nf(t.und)+' u.'+(t.val>0?' · $ '+nf(t.val):'')+'</span></div>';
+  h+='<div class="row" style="flex-wrap:wrap;margin-top:6px;align-items:flex-end"><div><label class="lb" style="margin:0">Vehículo (placa)</label><select id="erpl"><option value="">— Elegir —</option>'+placas.map(function(p){ var vv=S.veh[p]||{}; return '<option value="'+esc(p)+'"'+(placa===p?' selected':'')+'>'+esc(p)+(vv.conductor?' · '+esc(vv.conductor):'')+(vv.kg?' · '+nf(vv.kg)+' kg':'')+'</option>'; }).join("")+'</select></div>'+
+    '<div style="width:76px"><label class="lb" style="margin:0">Carga</label><input id="erca" type="number" min="1" value="'+esc(carga)+'"></div>'+
+    '<button class="btn gold sm" data-act="erasig2" '+(ids.length?'':'disabled')+'>Asignar a este vehículo</button><button class="btn ghost sm" data-act="erquitarsel" '+(ids.length?'':'disabled')+'>Quitar de su carga</button><button class="btn ghost sm" data-act="ernada2" '+(ids.length?'':'disabled')+'>Limpiar selección</button></div>';
+  if(placa) h+='<div style="margin-top:6px">'+(ex?'<div class="small muted">Esta carga ya lleva '+base.length+' documentos; con tu selección:</div>':'')+medidorHtml(total,placa)+'</div>';
+  h+='<details style="margin-top:6px"><summary class="small" style="cursor:pointer">Etiquetar la selección con Filtro A / Filtro B</summary><div class="row" style="flex-wrap:wrap;margin-top:6px;align-items:flex-end"><div style="flex:1;min-width:130px"><label class="lb" style="margin:0">Filtro A</label><input id="erfa" placeholder="palabra o número" style="width:100%"></div><div style="flex:1;min-width:130px"><label class="lb" style="margin:0">Filtro B</label><input id="erfb" placeholder="palabra o número" style="width:100%"></div><button class="btn ghost sm" data-act="erfab" '+(ids.length?'':'disabled')+'>Escribir en la selección</button></div><div class="small muted" style="margin-top:2px">Si dejas ambos vacíos se borran los filtros de la selección. Luego filtra la hoja por esa columna.</div></details>';
+  return h;
+}
+function erGuiaHtml(todas){
+  var tot=todas.length, asig=todas.filter(function(r){ return r.rt; }).length, sin=tot-asig, selSin=erSelIds().filter(function(i){ return !docEnRuta(i); }).length;
+  var porCiu={}; todas.forEach(function(r){ if(!r.rt) porCiu[r.ciu]=(porCiu[r.ciu]||0)+1; });
+  var abiertas=ER.rutas.filter(function(r){ return r.d.estado!=="publicada"; }).length, enAl=todas.filter(function(r){ return r.rt&&r.ali==="En alistamiento"; }).length;
+  var h='<div class="card"><div class="row"><b class="grow">Guía de enrutamiento</b><span class="chip '+(sin?'st-nov':'st-ok')+'">'+(sin?'Faltan '+nf(sin)+' por enrutar':'Todo enrutado')+'</span></div>'+barra(tot?asig/tot:0,true)+'<div class="small muted" style="margin:4px 0">Enrutados '+nf(asig)+' de '+nf(tot)+' documentos'+(abiertas?' · '+abiertas+' carga'+(abiertas>1?'s':'')+' por publicar':'')+'</div>';
+  if(sin){ h+='<div class="small" style="margin-bottom:4px">Sin vehículo, por ciudad (toca una para verlos):</div><div class="row" style="flex-wrap:wrap;gap:6px">'+Object.keys(porCiu).sort().map(function(c){ return '<span class="chip btn2 st-nov" data-act="erguia" data-c="'+esc(c)+'">'+esc(c)+' · '+porCiu[c]+'</span>'; }).join("")+'</div>'; }
+  if(selSin) h+='<div class="hint" style="margin-top:6px">Tienes <b>'+selSin+'</b> documento'+(selSin>1?'s':'')+' elegido'+(selSin>1?'s':'')+' que aún no se ha'+(selSin>1?'n':'')+' asignado a un vehículo.</div>';
+  if(enAl) h+='<div class="hint warn" style="margin-top:6px">'+enAl+' documento'+(enAl>1?'s':'')+' enrutado'+(enAl>1?'s':'')+' todavía está'+(enAl>1?'n':'')+' en alistamiento: no se puede publicar su carga hasta que termine.</div>';
+  return h+'</div>';
+}
+function erCeldas(r,cols){
+  return cols.map(function(c){ var v=r[c.k];
+    if(c.k==="id") return '<td class="mt-ref mono" style="background:inherit"><label style="cursor:pointer"><input type="checkbox" class="erck" data-d="'+esc(r.id)+'"'+(ER.sel[r.id]?' checked':'')+'> '+esc(v)+'</label></td>';
+    if(c.num) return '<td style="text-align:right">'+(c.k==="val"?(v>0?nf(v)+(r.vt==="costo"?'<small class="muted" title="Costo (TBV)"> c</small>':''):''):nf(v,c.k==="m3"?2:0))+'</td>';
+    if(c.k==="nota"||c.k==="dir") return '<td class="small" title="'+esc(v)+'" style="max-width:'+c.w+'px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(v)+'</td>';
+    if(c.k==="veh") return '<td>'+(r.rt?'<span class="chip '+(r.rt.d.estado==="publicada"?'st-ok':'info')+'">'+esc(v)+'</span>':'<span class="muted">'+esc(v)+'</span>')+'</td>';
+    if(c.k==="ali") return '<td><span class="chip '+(v==="Alistado"?'st-ok':v==="En alistamiento"?'st-nov':'info')+'">'+esc(v)+'</span></td>';
+    return '<td style="white-space:nowrap;max-width:'+c.w+'px;overflow:hidden;text-overflow:ellipsis" title="'+esc(v)+'">'+esc(v)+'</td>'; }).join("");
+}
+function erTablaHtml(rs,cols){
+  var s=ER.sort||{}, todasSel=rs.length&&rs.every(function(r){ return ER.sel[r.id]; });
+  var th=cols.map(function(c){ var act=ER.fil&&ER.fil[c.k]&&Object.keys(ER.fil[c.k]).length;
+    return '<th'+(c.k==="id"?' class="mt-ref"':'')+' style="min-width:'+c.w+'px;white-space:nowrap"><span class="ers" data-c="'+c.k+'" style="cursor:pointer">'+esc(c.t)+(s.c===c.k?(s.d>0?' ▲':' ▼'):'')+'</span> '+(c.num?'':'<button class="erf'+(act?' act':'')+'" data-c="'+c.k+'" type="button" title="Filtrar '+esc(c.t)+'">▾</button>')+(c.k==="id"?' <input type="checkbox" id="erall" title="Elegir todo lo que se ve"'+(todasSel?' checked':'')+'>':'')+'</th>'; }).join("");
+  var tr=rs.slice(0,600).map(function(r){ return '<tr data-d="'+esc(r.id)+'" class="'+(ER.sel[r.id]?'ersel ':'')+(r.rt?'erasig':'')+'">'+erCeldas(r,cols)+'</tr>'; }).join("");
+  return '<div class="mt-scroll"><table class="mt" style="min-width:'+Math.max(900,cols.reduce(function(a,c){ return a+c.w; },0))+'px"><thead><tr>'+th+'</tr></thead><tbody>'+tr+'</tbody></table></div>'+(rs.length>600?'<p class="small muted">Se muestran 600 de '+nf(rs.length)+': afina los filtros.</p>':'')+(rs.length?'':'<div class="empty">Ningún documento con estos filtros.</div>');
+}
+function erCargasHtml(){
+  var abiertas=ER.rutas.filter(function(r){ return r.d.estado!=="publicada"; }), pub=ER.rutas.filter(function(r){ return r.d.estado==="publicada"; }), h='<h2>Vehículos y cargas ('+abiertas.length+' por publicar)</h2>';
+  if(!ER.rutas.length) return h+'<div class="empty">Aún no hay vehículos enrutados. Elige documentos en la hoja y asígnalos a una placa.</div>';
+  if(abiertas.length){ var ops=usuariosDe(coActual(),"operario"); h+='<div class="row" style="margin-bottom:6px"><select id="eraux" class="grow"><option value="">Publicar disponible para cualquier auxiliar</option>'+ops.map(function(u){ return '<option value="'+esc(u.id)+'"'+(ER.aux===u.id?' selected':'')+'>Publicar asignado a '+esc(u.nombre)+'</option>'; }).join("")+'</select></div>'; }
+  abiertas.concat(pub).forEach(function(r){ var d=r.d, ids=d.docs||[], t=sumaDocs(ids), vv=S.veh[d.placa]||{}, pb=d.estado==="publicada";
+    h+='<div class="card'+(pb?'':' gold')+'"><div class="row"><b class="grow mono">'+esc(d.placa)+' · carga '+esc(d.carga)+'</b><span class="chip info">'+esc(String(d.fecha).slice(5))+'</span>'+(pb?'<span class="chip st-ok">Publicado</span>':'<span class="chip st-nov">Por publicar</span>')+'</div>'+
+      '<div class="small muted">'+esc(vv.conductor||"sin conductor registrado")+' · '+ids.length+' documentos · '+nf(t.cj)+' cajas · '+nf(t.und)+' u.</div>'+medidorHtml(t,d.placa)+
+      ids.map(function(i){ var x=ER.docs[i]||{}, ap=(d.aparte||{})[i]; return '<div class="row small" style="margin-top:4px;align-items:center"><span class="grow"><b class="mono">'+esc(i)+'</b> <span class="muted">'+esc(x.cli||"")+(x.ciu?' · '+esc(x.ciu):'')+'</span>'+(ap?' <span class="chip warn">Aparte</span>':'')+'</span>'+(pb?'':'<button class="btn ghost sm" data-act="erparte" data-r="'+esc(r.id)+'" data-d="'+esc(i)+'">'+(ap?'En consolidado':'Aparte')+'</button><button class="btn ghost sm" data-act="erquitar" data-r="'+esc(r.id)+'" data-d="'+esc(i)+'">Quitar</button>')+'</span></div>'; }).join("")+
+      (pb?'':'<div class="sp"></div><div class="row"><button class="btn gold grow" data-act="erpub" data-r="'+esc(r.id)+'">Publicar cargue</button><button class="btn ghost" style="color:#c0392b;border-color:#c0392b" data-act="erdel" data-r="'+esc(r.id)+'">Eliminar</button></div>')+
+      (pb&&d.planillas?'<div class="small muted" style="margin-top:6px">Cargues: '+esc(d.planillas.join(" · "))+'</div><div class="sp"></div><div class="row"><button class="btn ghost sm" data-act="ir" data-v="desp">Ir a Despacho →</button><button class="btn ghost sm" style="color:#c0392b;border-color:#c0392b" data-act="erdelpub" data-r="'+esc(r.id)+'">Eliminar todo</button></div>':'')+'</div>'; });
+  return h;
+}
+VIEWS.enrut=function(){
+  topbar("Enrutador",subtituloUsuario(),true);
+  if(!puedeEnrutar()){ app('<div class="empty">El Enrutador está en piloto y aún no está habilitado para tu usuario.</div>'); return; }
+  ER.fil=ER.fil||{}; ER.sort=ER.sort||{c:"ciu",d:1};
+  var todas=erFilas(), rs=erFiltradas(todas), cols=erColsOn();
+  var h=selectorCiudad("erco")+avisoObra()+'<div class="row" style="margin:0 0 6px"><button class="btn ghost sm" data-act="limpiar">Limpiar residuos</button><button class="btn ghost sm" data-act="erexcel">Descargar enrutamiento (Excel)</button></div><h1>Enrutador</h1>'+
+    '<div class="hint">Elige documentos en la hoja (casillas; con Mayús eliges un rango), mira el peso y la cubicación de lo elegido y asígnalos a una <b>placa y una carga</b>. Cada columna se puede filtrar con varias opciones. Esto sirve de guía para las planillas del ERP; un documento va completo en un solo vehículo. Para sacar un documento del consolidado, márcalo «Aparte» en su carga.</div>';
+  if(ER.err) h+='<div class="hint warn">'+esc(ER.err)+'</div>';
+  if(ER.cargando&&!todas.length) h+='<div class="empty">Cargando documentos…</div>';
+  h+='<div class="erpanel" id="erPanel">'+erPanelHtml()+'</div><div id="erGuia">'+erGuiaHtml(todas)+'</div>';
+  h+='<div class="row" style="flex-wrap:wrap;margin:8px 0"><input type="search" id="erq" class="grow" placeholder="Buscar en documento, cliente, pedido, notas, ciudad, barrio o filtros A/B" value="'+esc(ER.q)+'"><span class="chip btn2 '+(ER.ocultar?"sel":"")+'" data-act="erocultar">'+(ER.ocultar?'☑':'☐')+' Ocultar los ya asignados</span><button class="btn ghost sm" id="erCols" type="button">Columnas ▾</button><button class="btn ghost sm" data-act="ersinfil">Quitar filtros</button></div>';
+  h+='<p class="small muted" id="erCuenta">'+nf(rs.length)+' de '+nf(todas.length)+' documentos</p><div id="erTabla">'+erTablaHtml(rs,cols)+'</div>';
+  h+=erCargasHtml();
+  h+='<p class="small muted">La planilla del ERP se carga después en Despacho solo para comparar contra lo enrutado.</p>';
+  app(h); $("#app").classList.add("wide"); erEnlazar();
+};
+function erRefrescarPanel(){ var p=$("#erPanel"); if(!p) return; var pl=($("#erpl")||{}).value, ca=($("#erca")||{}).value; if(pl!=null) ER.placa=pl; if(ca) ER.carga=ca; p.innerHTML=erPanelHtml(); erEnlazarPanel(); }
+function erRefrescarTabla(){
+  var todas=erFilas(), rs=erFiltradas(todas), cols=erColsOn(), t=$("#erTabla"); if(!t) return;
+  t.innerHTML=erTablaHtml(rs,cols); var c=$("#erCuenta"); if(c) c.textContent=nf(rs.length)+" de "+nf(todas.length)+" documentos"; var g=$("#erGuia"); if(g) g.innerHTML=erGuiaHtml(todas); ER._vis=rs.map(function(r){ return r.id; });
+}
+function erSelUI(){
+  $$("#erTabla tbody tr").forEach(function(tr){ var d=tr.getAttribute("data-d"), on=!!ER.sel[d]; tr.classList.toggle("ersel",on); var ck=tr.querySelector(".erck"); if(ck) ck.checked=on; });
+  var all=$("#erall"); if(all){ var vis=ER._vis||[]; all.checked=vis.length>0&&vis.every(function(i){ return ER.sel[i]; }); }
+  erRefrescarPanel(); var g=$("#erGuia"); if(g) g.innerHTML=erGuiaHtml(erFilas());
+}
+function erEnlazarPanel(){ var a=$("#erpl"), b=$("#erca"); if(a) a.onchange=function(){ ER.placa=a.value; erRefrescarPanel(); }; if(b) b.onchange=function(){ ER.carga=b.value; erRefrescarPanel(); }; }
+function erEnlazar(){
+  ER._vis=erFiltradas(erFilas()).map(function(r){ return r.id; });
+  enlazarBuscador("erq",function(v){ ER.q=v; });
+  var sa=$("#eraux"); if(sa) sa.onchange=function(){ ER.aux=sa.value; };
+  erEnlazarPanel();
+  var tab=$("#erTabla");
+  tab.onclick=function(e){
+    var t=e.target, f=t.closest&&t.closest(".erf"); if(f){ erAbrirFiltro(f.getAttribute("data-c"),f); return; }
+    var s=t.closest&&t.closest(".ers"); if(s){ var c=s.getAttribute("data-c"); ER.sort=(ER.sort&&ER.sort.c===c)?{c:c,d:-ER.sort.d}:{c:c,d:1}; erRefrescarTabla(); return; }
+    if(t.id==="erall"){ var on=t.checked; (ER._vis||[]).forEach(function(i){ if(on) ER.sel[i]=1; else delete ER.sel[i]; }); erSelUI(); return; }
+    var tr=t.closest&&t.closest("tbody tr"); if(!tr) return; if(t.closest("a,button")) return;
+    var d=tr.getAttribute("data-d"), vis=ER._vis||[], i=vis.indexOf(d);
+    if(e.shiftKey&&ER._ult!=null&&vis.indexOf(ER._ult)>=0){ var a=vis.indexOf(ER._ult), b=i, lo=Math.min(a,b), hi=Math.max(a,b), on=!ER.sel[d]; for(var k=lo;k<=hi;k++){ if(on) ER.sel[vis[k]]=1; else delete ER.sel[vis[k]]; } }
+    else { if(t.classList&&t.classList.contains("erck")){ /* el checkbox ya cambió: sincronizar */ if(t.checked) ER.sel[d]=1; else delete ER.sel[d]; } else { if(ER.sel[d]) delete ER.sel[d]; else ER.sel[d]=1; } }
+    ER._ult=d; erSelUI();
+  };
+  var cb=$("#erCols"); if(cb) cb.onclick=function(){ erAbrirColumnas(cb); };
+}
+/* ---- ventanas de filtro (varias opciones) y de columnas ---- */
+function erCerrarPop(){ $$(".erpop").forEach(function(p){ p.remove(); }); }
+document.addEventListener("mousedown",function(e){ if(!e.target.closest||(!e.target.closest(".erpop")&&!e.target.closest(".erf")&&!e.target.closest("#erCols"))) erCerrarPop(); });
+function erPosicionar(pop,anchor){ var r=anchor.getBoundingClientRect(); pop.style.left=Math.max(8,Math.min(r.left,window.innerWidth-260))+"px"; pop.style.top=(r.bottom+4)+"px"; }
+function erAbrirFiltro(c,btn){
+  erCerrarPop(); var todas=erFilas(), cnt={}; todas.forEach(function(r){ var v=String(r[c]); cnt[v]=(cnt[v]||0)+1; });
+  var vals=Object.keys(cnt).sort(function(a,b){ return a.localeCompare(b,undefined,{numeric:true,sensitivity:"base"}); }); ER.fil=ER.fil||{};
+  var pop=document.createElement("div"); pop.className="erpop"; document.body.appendChild(pop);
+  var pintar=function(q){ var f=ER.fil[c]||{}, hay=Object.keys(f).length, nq=normH(q||"");
+    var lista=vals.filter(function(v){ return !nq||normH(v).indexOf(nq)>=0; }).slice(0,300);
+    pop.innerHTML='<input class="erpq" placeholder="Buscar…" value="'+esc(q||"")+'" style="width:100%;margin-bottom:6px"><div class="row" style="margin-bottom:6px"><button class="btn ghost sm" data-x="todo">Todos</button><button class="btn ghost sm" data-x="ninguno">Ninguno</button><button class="btn ghost sm" data-x="limpiar">Quitar filtro</button></div>'+
+      lista.map(function(v){ return '<label style="display:flex;gap:8px;align-items:center;padding:3px 0;cursor:pointer"><input type="checkbox" data-v="'+esc(v)+'"'+((!hay||f[v])?' checked':'')+'><span class="grow">'+esc(v===""?"(vacío)":v)+'</span><small class="muted">'+cnt[v]+'</small></label>'; }).join("")+(vals.length>300&&!nq?'<p class="small muted">Se muestran 300: usa el buscador.</p>':'');
+    var qi=pop.querySelector(".erpq"); qi.oninput=function(){ pintar(qi.value); var n=pop.querySelector(".erpq"); n.focus(); n.setSelectionRange(n.value.length,n.value.length); };
+    pop.querySelectorAll("input[data-v]").forEach(function(ck){ ck.onchange=function(){ var v=ck.getAttribute("data-v"), f2=ER.fil[c]||{}, activo=Object.keys(f2).length; if(!activo){ f2={}; vals.forEach(function(x){ f2[x]=1; }); } if(ck.checked) f2[v]=1; else delete f2[v]; if(Object.keys(f2).length===vals.length) f2={}; ER.fil[c]=f2; erRefrescarTabla(); btn.classList.toggle("act",Object.keys(f2).length>0); }; });
+    pop.querySelectorAll("button[data-x]").forEach(function(b){ b.onclick=function(){ var x=b.getAttribute("data-x"); if(x==="ninguno"){ var f3={}; ER.fil[c]=f3; /* ninguno marcado = nada visible: se usa un valor imposible */ f3["\u0000"]=1; } else ER.fil[c]={}; erRefrescarTabla(); btn.classList.toggle("act",Object.keys(ER.fil[c]||{}).length>0); pintar(qi.value); }; });
+  };
+  pintar(""); erPosicionar(pop,btn);
+}
+function erAbrirColumnas(btn){
+  erCerrarPop(); var pop=document.createElement("div"); pop.className="erpop"; document.body.appendChild(pop); var on=erColsOn().map(function(c){ return c.k; });
+  pop.innerHTML='<b class="small">Columnas visibles</b>'+ER_COLS.map(function(c){ return '<label style="display:flex;gap:8px;align-items:center;padding:3px 0;cursor:'+(c.k==="id"?'default':'pointer')+'"><input type="checkbox" data-k="'+c.k+'"'+(on.indexOf(c.k)>=0?' checked':'')+(c.k==="id"?' disabled':'')+'>'+esc(c.t)+'</label>'; }).join("");
+  pop.querySelectorAll("input[data-k]").forEach(function(ck){ ck.onchange=function(){ var ks=[]; pop.querySelectorAll("input[data-k]").forEach(function(x){ if(x.checked) ks.push(x.getAttribute("data-k")); }); LS.setRaw("ops_er_cols",JSON.stringify(ks)); erRefrescarTabla(); }; });
+  erPosicionar(pop,btn);
+}
+/* ---- acciones ---- */
+ACT.erocultar=function(){ ER.ocultar=!ER.ocultar; render(); };
+ACT.ersinfil=function(){ ER.fil={}; ER.q=""; render(); };
+ACT.erguia=function(el,d){ ER.fil=ER.fil||{}; var c={}; c[d("c")]=1; ER.fil.ciu=c; var v={}; v[ER_SIN]=1; ER.fil.veh=v; render(); };
+ACT.ernada2=function(){ ER.sel={}; erSelUI(); };
+async function erQuitarDeRutas(ids,exceptoId){
+  var porRuta={}; ids.forEach(function(i){ var r=docEnRuta(i); if(r&&r.id!==exceptoId){ (porRuta[r.id]=porRuta[r.id]||[]).push(i); } });
+  for(var rid in porRuta){ var r=rutaDeId(rid); if(!r) continue; if(r.d.estado==="publicada") throw new Error("El documento "+porRuta[rid][0]+" está en una carga ya publicada: elimínala primero."); var q=porRuta[rid];
+    r.d.docs=(r.d.docs||[]).filter(function(x){ return q.indexOf(x)<0; }); if(r.d.aparte) q.forEach(function(x){ delete r.d.aparte[x]; }); r.d.actualizadoEn=ahora();
+    if(r.d.docs.length) await DB.set("ops_rutas",r.id,r.d); else { await DB.del("ops_rutas",r.id); ER.rutas=ER.rutas.filter(function(x){ return x!==r; }); } }
+}
+ACT.erasig2=async function(){
+  var placa=($("#erpl")||{}).value||ER.placa, carga=parseInt(($("#erca")||{}).value||ER.carga||1,10)||1, ids=erSelIds();
+  if(!plateOk(placa)){ toast("Elige el vehículo (placa)"); return; } if(!ids.length){ toast("No hay documentos elegidos"); return; }
+  var co=coActual(), fecha=hoy(), id=rutaId(fecha,placa,carga), ex=ER.rutas.filter(function(r){ return r.id===id; })[0];
+  if(ex&&ex.d.estado==="publicada"){ toast("Esa carga ya está publicada: elige otro número de carga"); return; }
+  try{
+    await erQuitarDeRutas(ids,id);
+    var d=ex?ex.d:{co:co,fecha:fecha,placa:placa,carga:carga,docs:[],aparte:{},estado:"abierta",creadoPor:S.me.id,creadoEn:ahora()};
+    d.docs=(d.docs||[]).concat(ids.filter(function(i){ return (d.docs||[]).indexOf(i)<0; })); d.actualizadoEn=ahora(); d.actualizadoPor=S.me.id;
+    await DB.set("ops_rutas",id,d); if(!ex) ER.rutas.unshift({id:id,d:d}); else ex.d=d; ER.sel={}; ER.placa=placa; ER.carga=carga;
+    toast(ids.length+" documento"+(ids.length>1?"s":"")+" asignado"+(ids.length>1?"s":"")+" a "+placa+" · carga "+carga); render();
+  }catch(e){ toast("No se pudo asignar: "+(e.message||e),5000); }
+};
+ACT.erquitarsel=async function(){
+  var ids=erSelIds().filter(function(i){ return docEnRuta(i); }); if(!ids.length){ toast("Los documentos elegidos no están en ninguna carga"); return; }
+  try{ await erQuitarDeRutas(ids,""); ER.sel={}; toast(ids.length+" documento"+(ids.length>1?"s":"")+" quitado"+(ids.length>1?"s":"")+" de su carga"); render(); }catch(e){ toast("No se pudo quitar: "+(e.message||e),5000); }
+};
+ACT.erfab=async function(){
+  var ids=erSelIds(); if(!ids.length) return; var a=($("#erfa")||{}).value, b=($("#erfb")||{}).value; var c={}; if(a!=null&&String(a).trim()!==""||(a===""&&$("#erfa").dataset.t)) c.fa=String(a||"").trim(); if(b!=null&&String(b).trim()!=="") c.fb=String(b||"").trim();
+  if(a===""&&b===""){ if(!confirm("Los dos filtros están vacíos: se borrarán Filtro A y Filtro B de los "+ids.length+" documentos elegidos. ¿Continuar?")) return; c={fa:"",fb:""}; }
+  else if(!Object.keys(c).length){ toast("Escribe el valor del filtro"); return; }
+  try{ toast("Guardando…",4000); for(var i=0;i<ids.length;i+=20) await Promise.all(ids.slice(i,i+20).map(function(id){ return DB.patch("ops_docs",id,c); }));
+    ids.forEach(function(id){ Object.assign(ER.docs[id],c); }); toast("Filtros escritos en "+ids.length+" documentos"); render(); }catch(e){ toast("No se pudo guardar: "+(e.message||e),5000); }
+};
+ACT.erexcel=function(){
+  var rs=erFilas().sort(function(x,y){ return (x.rt?0:1)-(y.rt?0:1)||String(x.veh).localeCompare(String(y.veh),undefined,{numeric:true})||String(x.id).localeCompare(String(y.id),undefined,{numeric:true}); });
+  if(!rs.length){ toast("No hay documentos"); return; }
+  descargarXlsx("Enrutamiento_"+coActual()+"_"+hoy()+".xlsx","Enrutamiento",[["Vehículo","Carga","Estado","Documento","Pedido","Cliente","Ciudad","Barrio","Ruta","Cajas","Kg (aprox.)","m³","Valor","Filtro A","Filtro B","Alistado"]].concat(rs.map(function(r){ var d=r.rt?r.rt.d:null; return [d?d.placa:"",d?d.carga:"",r.rt?(d.estado==="publicada"?"Publicada":"Por publicar"):"Sin asignar",r.id,r.ped,r.cli,r.ciu,r.barr,r.cor,r.cj,Math.round(r.kg),Math.round(r.m3*100)/100,r.val||"",r.fa,r.fb,r.ali]; })));
 };
 
 /* ===== 64_recibo.js ===== */
