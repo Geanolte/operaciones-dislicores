@@ -3787,6 +3787,8 @@ ACT.cyexcel=function(){
 var RC_NOV=["Averiado","Calidad","Faltante","Sobrante","BBC / Bavaria","Otro"];
 var RNV={q:"",tipo:"",desde:"",hasta:"",filas:[],cargando:false,err:"",fotos:{}};
 RC.fotos={};
+/* una novedad puede traer hasta 2 fotos (n.fotos = [ids]); las novedades antiguas guardaban una sola (n.foto) */
+function nvFotos(n){ return (n&&n.fotos&&n.fotos.length)?n.fotos:(n&&n.foto?[n.foto]:[]); }
 function rcFotoComprimir(file){
   return new Promise(function(res,rej){
     var fr=new FileReader(); fr.onerror=rej;
@@ -3798,7 +3800,7 @@ function rcNovChip(ref){ var n=((RC.t&&RC.t.d.novs)||{})[ref]; return (n&&n.leng
 function rcNovBloque(ref){
   var ns=(RC.t.d.novs||{})[ref]||[];
   return '<div class="sp"></div><div class="card"><b class="small">Novedades de esta referencia'+(ns.length?' ('+ns.length+')':'')+'</b>'+
-    ns.map(function(n){ return '<div class="row small" style="padding:4px 0;border-top:1px solid var(--line,#e5e5e5);align-items:flex-start"><span class="chip warn">'+esc(n.t)+'</span><span class="grow">'+(n.q?esc(n.q)+' u. · ':'')+esc(n.obs||"")+(n.foto?' 📷':'')+'<div class="muted">'+esc(n.pn||"")+'</div></span>'+((rcPuede()&&(esCoord()||n.por===S.me.id))?'<button class="btn ghost sm" data-novdel="'+esc(n.id)+'" type="button">✕</button>':'')+'</div>'; }).join("")+
+    ns.map(function(n){ return '<div class="row small" style="padding:4px 0;border-top:1px solid var(--line,#e5e5e5);align-items:flex-start"><span class="chip warn">'+esc(n.t)+'</span><span class="grow">'+(n.q?esc(n.q)+' u. · ':'')+esc(n.obs||"")+(nvFotos(n).length?' 📷'+(nvFotos(n).length>1?' ×'+nvFotos(n).length:''):'')+'<div class="muted">'+esc(n.pn||"")+'</div></span>'+((rcPuede()&&(esCoord()||n.por===S.me.id))?'<button class="btn ghost sm" data-novdel="'+esc(n.id)+'" type="button">✕</button>':'')+'</div>'; }).join("")+
     (rcPuede()?'<div style="margin-top:6px"><button class="btn ghost sm" id="rcNov" type="button">+ Registrar novedad</button></div>':'')+'</div>';
 }
 function rcNovBind(bg,ref){
@@ -3806,28 +3808,30 @@ function rcNovBind(bg,ref){
   bg.querySelectorAll("[data-novdel]").forEach(function(x){ x.onclick=async function(){ if(!confirm("¿Quitar esta novedad?")) return; var r=await rcNovQuitar(ref,x.getAttribute("data-novdel")); if(r.err){ toast(r.err,4500); return; } cerrarSheet(); render(); rcConteo(ref); }; });
 }
 function rcNovedad(ref){
-  var foto=null, it=rcItems().filter(function(i){ return i.ref===ref; })[0]; if(!it) return;
+  var fotos=[null,null], it=rcItems().filter(function(i){ return i.ref===ref; })[0]; if(!it) return;
   var bg=abrirSheet('<div class="row"><span class="r mono" style="font-weight:700;color:var(--gold-dark)">'+esc(ref)+'</span></div><h3>Novedad · '+esc(it.desc)+'</h3>'+
     '<label class="lb">Tipo de novedad</label><select id="nvT">'+RC_NOV.map(function(t){ return '<option>'+esc(t)+'</option>'; }).join("")+'</select>'+
     '<label class="lb">Cantidad afectada en unidades (opcional)</label><input id="nvQ" type="number" min="0" inputmode="numeric" placeholder="0">'+
     '<label class="lb">Observación</label><textarea id="nvO" rows="3" placeholder="Qué pasó: caja rota, producto vencido, lote distinto, llega con BBC/Bavaria…" style="width:100%"></textarea>'+
-    '<label class="lb">Foto (opcional)</label><input id="nvF" type="file" accept="image/*" capture="environment"><div id="nvP" class="small muted"></div>'+
+    '<label class="lb">Foto 1 (opcional)</label><input id="nvF0" type="file" accept="image/*" capture="environment"><div id="nvP0" class="small muted"></div>'+
+    '<label class="lb">Foto 2 (opcional)</label><input id="nvF1" type="file" accept="image/*" capture="environment"><div id="nvP1" class="small muted"></div>'+
     '<div class="sp"></div><button class="btn gold block" id="nvOk">Guardar la novedad</button><div class="sp"></div><button class="btn ghost block" id="nvX">Cancelar</button>');
   var vol=function(){ cerrarSheet(); render(); rcConteo(ref); };
   $("#nvX",bg).onclick=vol;
-  $("#nvF",bg).onchange=async function(){ var f=this.files&&this.files[0]; if(!f) return; $("#nvP",bg).textContent="Preparando la foto…"; try{ foto=await rcFotoComprimir(f); $("#nvP",bg).innerHTML='<img src="'+foto+'" style="max-width:160px;max-height:160px;border-radius:8px;margin-top:6px">'; }catch(e){ foto=null; $("#nvP",bg).textContent="No se pudo leer la foto"; } };
+  [0,1].forEach(function(i){ $("#nvF"+i,bg).onchange=async function(){ var f=this.files&&this.files[0], pv=$("#nvP"+i,bg); if(!f){ fotos[i]=null; pv.textContent=""; return; } pv.textContent="Preparando la foto…"; try{ fotos[i]=await rcFotoComprimir(f); pv.innerHTML='<img src="'+fotos[i]+'" style="max-width:160px;max-height:160px;border-radius:8px;margin-top:6px">'; }catch(e){ fotos[i]=null; pv.textContent="No se pudo leer la foto"; } }; });
   $("#nvOk",bg).onclick=async function(){
     var t=$("#nvT",bg).value, q=parseInt($("#nvQ",bg).value,10)||0, obs=($("#nvO",bg).value||"").trim();
     if((t==="Otro"||t==="BBC / Bavaria")&&obs.length<3){ toast("Escribe la observación para este tipo de novedad",3500); return; }
-    var r=await rcNovGuardar(ref,{t:t,q:q,obs:obs},foto); if(r.err){ toast(r.err,5000); return; } toast("Novedad registrada"); vol();
+    var r=await rcNovGuardar(ref,{t:t,q:q,obs:obs},fotos); if(r.err){ toast(r.err,5000); return; } toast("Novedad registrada"); vol();
   };
 }
-async function rcNovGuardar(ref,nov,foto){
+async function rcNovGuardar(ref,nov,fotos){
   try{
     var r=await DB.get("ops_tareas",RC.t.id); if(!r) return {err:"El recibo ya no existe"}; var d=r.datos;
     if(d.estado==="completada") return {err:"Este recibo ya está cerrado"};
     var id=rid(4)+Date.now().toString(36); nov.id=id; nov.por=S.me.id; nov.pn=S.me.nombre; nov.en=ahora();
-    if(foto){ var fid=RC.t.id+"|"+ref+"|"+id; await DB.set("recibo_fotos",fid,{co:d.co,tarea:RC.t.id,ref:ref,data:foto,en:ahora()}); nov.foto=fid; RC.fotos[fid]=foto; }
+    nov.fotos=[]; for(var i=0;i<(fotos||[]).length&&i<2;i++){ if(!fotos[i]) continue; var fid=RC.t.id+"|"+ref+"|"+id+"|"+(i+1); await DB.set("recibo_fotos",fid,{co:d.co,tarea:RC.t.id,ref:ref,data:fotos[i],en:ahora()}); nov.fotos.push(fid); RC.fotos[fid]=fotos[i]; }
+    if(nov.fotos.length) nov.foto=nov.fotos[0]; else delete nov.fotos;
     d.novs=d.novs||{}; (d.novs[ref]=d.novs[ref]||[]).push(nov);
     await DB.patch("ops_tareas",RC.t.id,{novs:d.novs,actualizadoEn:ahora()}); RC.t.d=d; return {};
   }catch(e){ return {err:"No se pudo guardar la novedad: "+(e.message||e)}; }
@@ -3836,14 +3840,14 @@ async function rcNovQuitar(ref,id){
   try{ var r=await DB.get("ops_tareas",RC.t.id); if(!r) return {err:"El recibo ya no existe"}; var d=r.datos; if(d.estado==="completada") return {err:"Este recibo ya está cerrado"};
     var n=((d.novs||{})[ref]||[]).filter(function(x){ return x.id===id; })[0]; if(!n) return {};
     d.novs[ref]=d.novs[ref].filter(function(x){ return x.id!==id; }); if(!d.novs[ref].length) delete d.novs[ref];
-    await DB.patch("ops_tareas",RC.t.id,{novs:d.novs,actualizadoEn:ahora()}); if(n.foto){ try{ await DB.del("recibo_fotos",n.foto); }catch(e){} } RC.t.d=d; return {};
+    await DB.patch("ops_tareas",RC.t.id,{novs:d.novs,actualizadoEn:ahora()}); nvFotos(n).forEach(function(f){ DB.del("recibo_fotos",f).catch(function(){}); }); RC.t.d=d; return {};
   }catch(e){ return {err:"No se pudo quitar: "+(e.message||e)}; }
 }
 async function rcFoto(fid){ if(RC.fotos[fid]) return RC.fotos[fid]; try{ var r=await DB.get("recibo_fotos",fid); if(r&&r.datos&&r.datos.data){ RC.fotos[fid]=r.datos.data; return r.datos.data; } }catch(e){} return ""; }
 
 /* ---- soporte imprimible de lo recibido ---- */
 ACT.rcsoporte=async function(){
-  if(!RC.t) return; var d=RC.t.d, fs=[]; Object.keys(d.novs||{}).forEach(function(k){ d.novs[k].forEach(function(n){ if(n.foto) fs.push(n.foto); }); });
+  if(!RC.t) return; var d=RC.t.d, fs=[]; Object.keys(d.novs||{}).forEach(function(k){ d.novs[k].forEach(function(n){ nvFotos(n).forEach(function(f){ fs.push(f); }); }); });
   try{ await Promise.all(fs.map(rcFoto)); }catch(e){}
   go("rcsoporte");
 };
@@ -3860,9 +3864,9 @@ VIEWS.rcsoporte=function(){
   h+='<table class="lst"><thead><tr><th class="c-ref">Referencia</th><th class="dc">Descripción</th><th class="n c-ue">U.E</th><th class="n c-q">Esperado</th><th class="n c-q">Recibido</th><th class="n c-q">Diferencia</th><th>Novedad</th></tr></thead><tbody>'+
     its.map(function(i){ var c=i.cont||0, df=c-i.esp, ns=nv[i.ref]||[];
       return '<tr><td><b>'+esc(i.ref)+'</b></td><td class="dc">'+esc(i.desc)+'</td><td class="n">'+esc(i.ue)+'</td><td class="n">'+esc(fmtQty(i.esp,i.ue))+'</td><td class="n">'+(i.ok?esc(fmtQty(c,i.ue)):'0')+'</td><td class="n">'+(df===0?'—':(df>0?'+':'')+nf(df)+' u.')+'</td><td>'+ns.map(function(n){ return esc(n.t)+(n.q?' ('+n.q+' u.)':'')+(n.obs?': '+esc(n.obs):''); }).join("<br>")+'</td></tr>'; }).join("")+'</tbody></table>';
-  var fotos=[]; Object.keys(nv).forEach(function(k){ nv[k].forEach(function(n){ if(n.foto&&RC.fotos[n.foto]) fotos.push({ref:k,n:n}); }); });
+  var fotos=[]; Object.keys(nv).forEach(function(k){ nv[k].forEach(function(n){ nvFotos(n).forEach(function(f,j){ if(RC.fotos[f]) fotos.push({ref:k,n:n,f:f,j:j}); }); }); });
   h+='<div class="small" style="margin-top:8px"><b>'+conNov+'</b> referencias con novedad · <b>'+conDif+'</b> con diferencia contra lo esperado.</div>';
-  if(fotos.length) h+='<div class="lst-title" style="margin-top:10px;font-size:14px">Fotos de las novedades</div><div class="row" style="flex-wrap:wrap;gap:10px">'+fotos.map(function(f){ return '<div style="width:170px"><img src="'+RC.fotos[f.n.foto]+'" style="width:170px;height:130px;object-fit:cover;border:1px solid #999"><div class="small"><b>'+esc(f.ref)+'</b> · '+esc(f.n.t)+'</div></div>'; }).join("")+'</div>';
+  if(fotos.length) h+='<div class="lst-title" style="margin-top:10px;font-size:14px">Fotos de las novedades</div><div class="row" style="flex-wrap:wrap;gap:10px">'+fotos.map(function(f){ return '<div style="width:170px"><img src="'+RC.fotos[f.f]+'" style="width:170px;height:130px;object-fit:cover;border:1px solid #999"><div class="small"><b>'+esc(f.ref)+'</b> · '+esc(f.n.t)+(nvFotos(f.n).length>1?' · foto '+(f.j+1):'')+'</div></div>'; }).join("")+'</div>';
   h+='<div class="row" style="margin-top:28px"><div class="grow">Entregó (conductor): ______________________</div><div class="grow">Recibió: ______________________</div></div></div>';
   app(h);
 };
@@ -3874,8 +3878,8 @@ async function cargarNovRep(){
     var rs=await DB.list("ops_tareas",{filter:{"datos->>co":"eq."+co,"datos->>modulo":"eq.recibo"},all:true}), f=[];
     rs.forEach(function(r){ var d=r.datos||{}, desc={}; (d.items||[]).forEach(function(a){ desc[a[0]]=a[1]; });
       var base={fecha:d.fecha||"",recibo:d.titulo||r.id,docs:(d.docsN||[]).join(" / "),tarea:r.id,aux:d.asignadoNombre||""};
-      Object.keys(d.novs||{}).forEach(function(ref){ d.novs[ref].forEach(function(n){ f.push(Object.assign({},base,{ref:ref,desc:desc[ref]||"",tipo:n.t,q:n.q||0,obs:n.obs||"",por:n.pn||"",foto:n.foto||"",en:n.en||""})); }); });
-      (d.nov||[]).forEach(function(n){ var tiene=((d.novs||{})[n[0]]||[]).some(function(x){ return x.t==="Faltante"; }); if(n[1]>n[2]&&!tiene) f.push(Object.assign({},base,{ref:n[0],desc:desc[n[0]]||"",tipo:"Faltante (al cierre)",q:n[1]-n[2],obs:"Diferencia contra lo esperado al finalizar",por:nombreDe(d.cierrePor)||"",foto:"",en:d.cierreEn||""})); });
+      Object.keys(d.novs||{}).forEach(function(ref){ d.novs[ref].forEach(function(n){ f.push(Object.assign({},base,{ref:ref,desc:desc[ref]||"",tipo:n.t,q:n.q||0,obs:n.obs||"",por:n.pn||"",fotos:nvFotos(n),en:n.en||""})); }); });
+      (d.nov||[]).forEach(function(n){ var tiene=((d.novs||{})[n[0]]||[]).some(function(x){ return x.t==="Faltante"; }); if(n[1]>n[2]&&!tiene) f.push(Object.assign({},base,{ref:n[0],desc:desc[n[0]]||"",tipo:"Faltante (al cierre)",q:n[1]-n[2],obs:"Diferencia contra lo esperado al finalizar",por:nombreDe(d.cierrePor)||"",fotos:[],en:d.cierreEn||""})); });
     });
     RNV.filas=f.sort(function(a,b){ return String(b.fecha).localeCompare(String(a.fecha))||String(a.recibo).localeCompare(String(b.recibo))||ordenRef(a.ref,b.ref); });
   }catch(e){ RNV.err=e.message||"Sin conexión"; }
@@ -3891,9 +3895,9 @@ VIEWS.rcnovrep=function(){
   var fs=rnvFiltrado(), por={}; fs.forEach(function(r){ por[r.tipo]=(por[r.tipo]||0)+1; });
   h+='<div class="row" style="flex-wrap:wrap"><div class="grow"><label class="lb" style="margin-top:0">Tipo</label><select id="rnT"><option value="">Todos</option>'+uniq(RNV.filas.map(function(r){ return r.tipo; })).sort().map(function(t){ return '<option'+(RNV.tipo===t?' selected':'')+'>'+esc(t)+'</option>'; }).join("")+'</select></div><div class="grow"><label class="lb" style="margin-top:0">Desde</label><input id="rnD" type="date" value="'+esc(RNV.desde)+'"></div><div class="grow"><label class="lb" style="margin-top:0">Hasta</label><input id="rnH" type="date" value="'+esc(RNV.hasta)+'"></div></div>'+
     '<input type="search" id="rnq" placeholder="Referencia, descripción, documento u observación" value="'+esc(RNV.q)+'" style="margin-top:8px">';
-  h+='<div class="kpis"><div class="kpi"><b>'+nf(fs.length)+'</b><span>Novedades</span></div><div class="kpi"><b>'+nf(fs.filter(function(r){ return r.foto; }).length)+'</b><span>Con foto</span></div><div class="kpi"><b>'+nf(fs.reduce(function(a,r){ return a+(r.q||0); },0))+'</b><span>Unidades afectadas</span></div></div>';
+  h+='<div class="kpis"><div class="kpi"><b>'+nf(fs.length)+'</b><span>Novedades</span></div><div class="kpi"><b>'+nf(fs.filter(function(r){ return r.fotos&&r.fotos.length; }).length)+'</b><span>Con foto</span></div><div class="kpi"><b>'+nf(fs.reduce(function(a,r){ return a+(r.q||0); },0))+'</b><span>Unidades afectadas</span></div></div>';
   h+='<div class="row" style="flex-wrap:wrap;gap:6px;margin:6px 0">'+Object.keys(por).sort().map(function(t){ return '<span class="chip warn">'+esc(t)+' · '+por[t]+'</span>'; }).join("")+'</div><button class="btn gold block" data-act="rnexcel" '+(fs.length?'':'disabled')+'>Descargar Excel</button><div class="sp"></div>';
-  h+=fs.length?'<div class="mt-scroll"><table class="mt" style="min-width:900px"><thead><tr><th>Fecha</th><th>Recibo</th><th>Referencia</th><th>Tipo</th><th style="text-align:right">Unid.</th><th>Observación</th><th>Registró</th><th></th></tr></thead><tbody>'+fs.slice(0,300).map(function(r){ return '<tr><td>'+esc(r.fecha)+'</td><td class="small">'+esc(r.docs||r.recibo)+'</td><td><b class="mono">'+esc(r.ref)+'</b><div class="small muted">'+esc((r.desc||"").slice(0,40))+'</div></td><td><span class="chip warn">'+esc(r.tipo)+'</span></td><td style="text-align:right">'+(r.q?nf(r.q):'')+'</td><td class="small">'+esc(r.obs)+'</td><td class="small">'+esc(r.por)+'</td><td>'+(r.foto?'<button class="btn ghost sm" data-act="rnfoto" data-id="'+esc(r.foto)+'">📷</button>':'')+'</td></tr>'; }).join("")+'</tbody></table></div>'+(fs.length>300?'<p class="small muted">Se muestran 300 de '+fs.length+': afina el filtro. El Excel trae todas.</p>':''):'<div class="empty">'+(RNV.cargando?"Cargando…":"No hay novedades con este filtro.")+'</div>';
+  h+=fs.length?'<div class="mt-scroll"><table class="mt" style="min-width:900px"><thead><tr><th>Fecha</th><th>Recibo</th><th>Referencia</th><th>Tipo</th><th style="text-align:right">Unid.</th><th>Observación</th><th>Registró</th><th></th></tr></thead><tbody>'+fs.slice(0,300).map(function(r){ return '<tr><td>'+esc(r.fecha)+'</td><td class="small">'+esc(r.docs||r.recibo)+'</td><td><b class="mono">'+esc(r.ref)+'</b><div class="small muted">'+esc((r.desc||"").slice(0,40))+'</div></td><td><span class="chip warn">'+esc(r.tipo)+'</span></td><td style="text-align:right">'+(r.q?nf(r.q):'')+'</td><td class="small">'+esc(r.obs)+'</td><td class="small">'+esc(r.por)+'</td><td>'+(r.fotos||[]).map(function(f,i){ return '<button class="btn ghost sm" data-act="rnfoto" data-id="'+esc(f)+'">📷'+(r.fotos.length>1?(i+1):'')+'</button>'; }).join(" ")+'</td></tr>'; }).join("")+'</tbody></table></div>'+(fs.length>300?'<p class="small muted">Se muestran 300 de '+fs.length+': afina el filtro. El Excel trae todas.</p>':''):'<div class="empty">'+(RNV.cargando?"Cargando…":"No hay novedades con este filtro.")+'</div>';
   app(h); $("#app").classList.add("wide");
   enlazarBuscador("rnq",function(v){ RNV.q=v; });
   [["#rnT","tipo"],["#rnD","desde"],["#rnH","hasta"]].forEach(function(x){ var s=$(x[0]); if(s) s.onchange=function(){ RNV[x[1]]=s.value; render(); }; });
@@ -3901,7 +3905,7 @@ VIEWS.rcnovrep=function(){
 ACT.rnfoto=async function(el,d){ var im=await rcFoto(d("id")); if(!im){ toast("No se encontró la foto"); return; } var bg=abrirSheet('<h3>Foto de la novedad</h3><img src="'+im+'" style="max-width:100%;border-radius:8px"><div class="sp"></div><button class="btn ghost block" id="fX">Cerrar</button>'); $("#fX",bg).onclick=cerrarSheet; };
 ACT.rnexcel=function(){
   var fs=rnvFiltrado(); if(!fs.length){ toast("No hay novedades con este filtro"); return; }
-  descargarXlsx("Novedades_recibo_"+(coActual())+".xlsx","Novedades",[["Fecha","Recibo","Documentos","Referencia","Descripcion","Tipo","Unidades afectadas","Observacion","Registro","Foto"]].concat(fs.map(function(r){ return [r.fecha,r.recibo,r.docs,r.ref,r.desc,r.tipo,r.q||"",r.obs,r.por,r.foto?"Sí":"No"]; })));
+  descargarXlsx("Novedades_recibo_"+(coActual())+".xlsx","Novedades",[["Fecha","Recibo","Documentos","Referencia","Descripcion","Tipo","Unidades afectadas","Observacion","Registro","Foto"]].concat(fs.map(function(r){ return [r.fecha,r.recibo,r.docs,r.ref,r.desc,r.tipo,r.q||"",r.obs,r.por,(r.fotos&&r.fotos.length)?r.fotos.length:"No"]; })));
 };
 
 /* ===== 65_listado.js ===== */
