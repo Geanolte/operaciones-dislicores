@@ -764,6 +764,7 @@ async function cargarBase(force,coPedido){
   /* marcas por ciudad (solo excepciones) y categoria global de cada oferta: de las 5 ciudades */
   p.push(DB.list("ofertas_desglose",{all:true}).then(function(rows){ var f={}; rows.forEach(function(r){ var d=r.datos; if(d&&d.oferta&&d.co){ (f[d.co]=f[d.co]||{})[d.oferta]=!!d.desglosar; } }); S.desg=f; }));
   p.push(DB.list("poblaciones",{all:true}).then(function(rows){ var c={}; rows.forEach(function(r){ c[r.id]=r.datos||{}; }); S.pobl=c; }));
+  p.push(DB.get("config","maestro").then(function(r){ if(r&&r.datos&&Array.isArray(r.datos.prefijos)) MAE_PREF=r.datos.prefijos; }).catch(function(){}));
   p.push(DB.list("ofertas_cat",{all:true}).then(function(rows){ var c={}; rows.forEach(function(r){ c[r.id]=r.datos||{}; }); S.cat=c; }));
   await Promise.all(p);
 }
@@ -962,7 +963,11 @@ VIEWS.home=function(){
     if(rec.length) h+='<h2>Recibos disponibles</h2><p class="small muted">Vehículos por descargar que nadie ha tomado. Toma el que vayas a recibir.</p>'+rec.map(function(x){ var dd=x.datos; return '<div class="card gold"><b>'+esc(dd.titulo)+'</b><div class="small muted">'+nf(dd.total)+' referencias</div><div class="sp"></div><button class="btn gold block" data-act="tomarveh" data-id="'+esc(x.id)+'">Recibir este vehículo</button></div>'; }).join("");
     if(sinA.length) h+='<h2>Referencias sin asignar</h2>'+sinA.map(function(x){ var dd=x.datos, hh=(dd.ok||0)+(dd.parc||0)+(dd.no||0); return '<div class="card"><b>'+esc(dd.titulo)+'</b><div class="small muted">'+nf(dd.total)+' referencias sin dueño · '+hh+' separadas. Puedes separar las que quieras buscándolas por código o por palabras.</div>'+barra(dd.total?hh/dd.total:0,true)+'<div class="sp"></div><button class="btn block" data-act="abrirlibre" data-id="'+esc(x.id)+'">Abrir y separar</button></div>'; }).join("");    if(!act.length&&!HOME.sem.some(function(x){ return estadoSem(x)!=="completada"; })&&!HOME.libres.length) h+='<div class="empty">'+(HOME.cargando?"Buscando tus tareas…":"No tienes tareas pendientes.<br>Cuando tu coordinador te asigne una, aparecerá aquí.")+'</div>';
     var semFin=HOME.sem.filter(function(x){ return estadoSem(x)==="completada"; });
-    if(fin.length||semFin.length){ h+='<h2>Completadas</h2>'; semFin.forEach(function(x){ h+=semCardHtml(x,""); }); fin.slice(0,8).forEach(function(t){ h+=tareaHtml(t,'data-act="abrirtarea" data-id="'+esc(t.id)+'"'); }); }
+    if(fin.length||semFin.length){
+      var hoyF=hoy(), esHoy=function(t){ return String((t.datos.finalizadoEn||t.datos.actualizadoEn||t.datos.fecha||"")).slice(0,10)===hoyF||t.datos.fecha===hoyF; }, finHoy=fin.filter(esHoy), finAnt=fin.filter(function(t){ return !esHoy(t); });
+      h+='<h2>Completadas hoy</h2>'; if(!finHoy.length) h+='<p class="small muted">Todavía no has completado tareas hoy.</p>'; finHoy.forEach(function(t){ h+=tareaHtml(t,'data-act="abrirtarea" data-id="'+esc(t.id)+'"'); });
+      if(finAnt.length||semFin.length) h+='<details style="margin-top:8px"><summary class="small" style="cursor:pointer;padding:6px 0"><b>Ver anteriores ('+(finAnt.length+semFin.length)+')</b></summary>'+semFin.map(function(x){ return semCardHtml(x,""); }).join("")+finAnt.slice(0,30).map(function(t){ return tareaHtml(t,'data-act="abrirtarea" data-id="'+esc(t.id)+'"'); }).join("")+'</details>';
+    }
     h+='<h2>Herramientas</h2><div class="tg"><button class="tile" data-act="ir" data-v="ubic"><div class="ic">⌖</div><div><b>Ubicaciones <i class="bobra">EN CONSTRUCCIÓN</i></b><span>Pistolea productos y marca en qué sitio de la bodega están</span></div></button></div>';
     h+='<h2>Mi dispositivo</h2><div class="card"><label class="lb" style="margin-top:0">Cómo escanea</label><div class="row"><span class="chip btn2 '+(S.modoScan==="camara"?"sel":"")+'" data-act="scan" data-m="camara">Cámara</span><span class="chip btn2 '+(S.modoScan==="lector"?"sel":"")+'" data-act="scan" data-m="lector">Pistola / lector</span></div>'+
       '<p class="small muted" style="margin-top:10px">Escaneo obligatorio: <b>'+(S.exigir?"sí":"no")+'</b>. Lo define tu coordinador: '+(S.exigir?"el producto solo se confirma si el código leído coincide.":"puedes confirmar el producto sin escanearlo.")+'</p></div>';
@@ -1033,6 +1038,8 @@ VIEWS.tablero=function(){
   h+='<div class="seg">'+[["todos","Todo"],["alistamiento","Alistamiento"],["despacho","Despacho"],["recibo","Recibo"],["ciclico","Cíclico"],["semaforo","Semáforos"]].map(function(m){ return '<span class="chip btn2 '+(TB.mod===m[0]?"sel":"")+'" data-act="tbmod" data-m="'+m[0]+'">'+m[1]+'</span>'; }).join("")+
     '<span class="chip btn2" data-act="refrescartb">↻ Actualizar</span></div>';
   if(TB.err) h+='<div class="hint warn">'+esc(TB.err)+'</div>';
+  var listas=(TB.datos&&TB.datos.tareas||[]).filter(function(x){ var d=x.datos, hh=(d.ok||0)+(d.parc||0)+(d.no||0); return d.estado!=="completada"&&d.total>0&&hh>=d.total; });
+  if(esCoord()&&listas.length) h+='<div class="card gold"><b>'+listas.length+' tarea'+(listas.length>1?'s':'')+' al 100 % sin finalizar</b><p class="small muted">Todo está marcado pero el auxiliar no pulsó «Finalizar tarea».</p><button class="btn gold block" data-act="finalizar100">Finalizar las '+listas.length+' que están al 100 %</button></div>';
   h+='<div class="seg">'+[["vig","Vigentes"],["cer","Cerradas (últimos 8 días)"]].map(function(v){ return '<span class="chip btn2 '+((TB.ver||"vig")===v[0]?"sel":"")+'" data-act="tbver" data-v="'+v[0]+'">'+v[1]+'</span>'; }).join("")+'</div>';
   if(!TB.datos){ app(h+'<div class="empty">Cargando avance…</div>'); return; }
   if(TB.ver==="cer"){
@@ -1165,7 +1172,7 @@ VIEWS.trab=function(){
   if(W.shared) h+='<div class="hint" style="margin-bottom:8px">Referencias sin asignar: cualquier auxiliar de la bodega puede separarlas. Busca por código o por palabras del producto; lo que marques lo ven los demás.</div>';
   h+='<div class="kpis"><div class="kpi"><b>'+a.ok+'</b><span>Completas</span></div><div class="kpi"><b>'+a.parc+'</b><span>Parciales</span></div><div class="kpi"><b>'+a.no+'</b><span>Sin stock</span></div><div class="kpi"><b>'+a.pend+'</b><span>Pendientes</span></div></div>';
   h+='<div style="margin:10px 0">'+barra(a.tot?a.hechas/a.tot:0,true)+'</div>';
-  if(W.ro&&esCoord()){ var ops=usuariosDe(d.co,"operario"); h+='<div class="card"><label class="lb" style="margin-top:0">Reasignar esta tarea a</label><div class="row"><select id="rsel" class="grow"><option value="">— Elegir auxiliar —</option>'+ops.map(function(u){ return '<option value="'+esc(u.id)+'"'+(u.id===d.asignadoId?' selected':'')+'>'+esc(u.nombre)+'</option>'; }).join("")+'</select><button class="btn sm" data-act="reasignar">Reasignar</button></div>'+(d.asignadoId?'<div class="sp"></div><button class="btn ghost sm" data-act="liberartarea" data-id="'+esc(W.id)+'">Quitar a '+esc(d.asignadoNombre||"")+' y dejar disponible</button> ':'')+'<div class="sp"></div><button class="btn ghost sm" style="color:#c0392b;border-color:#c0392b" data-act="reiniciartarea" data-id="'+esc(W.id)+'">Reiniciar desde cero</button>'+(d.modulo==="despacho"?' <button class="btn ghost sm" style="color:#c0392b;border-color:#c0392b" data-act="eliminarcargue" data-id="'+esc(W.id)+'">Eliminar el cargue</button>':'')+(d.estado==="completada"?' <button class="btn ghost sm" data-act="reabrirtarea">Reabrir tarea</button>':'')+'</div>'; }
+  if(W.ro&&esCoord()){ var ops=usuariosDe(d.co,"operario"); h+='<div class="card"><label class="lb" style="margin-top:0">Reasignar esta tarea a</label><div class="row"><select id="rsel" class="grow"><option value="">— Elegir auxiliar —</option>'+ops.map(function(u){ return '<option value="'+esc(u.id)+'"'+(u.id===d.asignadoId?' selected':'')+'>'+esc(u.nombre)+'</option>'; }).join("")+'</select><button class="btn sm" data-act="reasignar">Reasignar</button></div>'+(d.asignadoId?'<div class="sp"></div><button class="btn ghost sm" data-act="liberartarea" data-id="'+esc(W.id)+'">Quitar a '+esc(d.asignadoNombre||"")+' y dejar disponible</button> ':'')+'<div class="sp"></div><button class="btn ghost sm" style="color:#c0392b;border-color:#c0392b" data-act="reiniciartarea" data-id="'+esc(W.id)+'">Reiniciar desde cero</button>'+(d.modulo==="despacho"?' <button class="btn ghost sm" style="color:#c0392b;border-color:#c0392b" data-act="eliminarcargue" data-id="'+esc(W.id)+'">Eliminar el cargue</button>':'')+(d.estado==="completada"?' <button class="btn ghost sm" data-act="reabrirtarea">Reabrir tarea</button>':' <button class="btn gold sm" data-act="finalizarcoord">Finalizar en nombre del auxiliar</button>')+'</div>'; }
   var finBtn=(!W.ro&&d.estado!=="completada"&&a.tot>0&&!(desp&&!W.modo))?(a.pend===0?'<div class="card gold"><b>Todo está marcado</b><p class="small muted">La tarea sigue abierta hasta que la finalices.</p><button class="btn gold block" data-act="finalizartarea">Finalizar tarea</button></div>':'<div class="row" style="margin:6px 0"><button class="btn ghost sm" data-act="finalizartarea">Finalizar con pendientes…</button></div>'):'';
   h+=finBtn;
   if(desp&&!W.ro&&!W.modo){
@@ -1528,15 +1535,18 @@ function avisoEmpaque(ref){
   var h=m.histEmpaque; if(h&&h.length){ var x=h[h.length-1]; if(Date.now()-Date.parse(x.fecha)<30*86400000) return "Empaque cambió: antes "+x.de+", ahora "+x.a+" por caja"; }
   return "";
 }
-function faltasMae(d){
+/* Referencias que NO llevan código de barras: por prefijo (editable por el administrador en config/maestro) o marcadas una por una (sinBarras) */
+var MAE_PREF=["MP","ENV","BOL","PM"];
+function maeSinBarras(ref,d){ if(d&&d.sinBarras) return true; var r=String(ref||"").toUpperCase(); return MAE_PREF.some(function(p){ return p&&r.indexOf(String(p).toUpperCase())===0; }); }
+function faltasMae(d,ref){
   var f=[]; d=d||{};
-  if(!d.d) f.push("descripción"); if(!d.b) f.push("barras"); if(!d.g||/^SIN /i.test(d.g)) f.push("grupo"); if(!d.l||/^SIN /i.test(d.l)) f.push("línea");
+  if(!d.d) f.push("descripción"); if(!d.b&&!maeSinBarras(ref,d)) f.push("barras"); if(!d.g||/^SIN /i.test(d.g)) f.push("grupo"); if(!d.l||/^SIN /i.test(d.l)) f.push("línea");
   if(!(d.p>0)) f.push("peso"); if(!(d.vi>0||d.ve>0)) f.push("volumen"); return f;
 }
 function resumenPendientes(co){
   var r={ofSin:0,ofSinComp:0,maeInc:0,maeEmp:0,mtzSin:null};
   try{ ofertasLista().forEach(function(k){ var c=S.cat[k]; if(!c||c.virtual==null) r.ofSin++; if(c&&c.virtual===true&&!S.ofr[k]) r.ofSinComp++; }); }catch(e){}
-  Object.keys(S.mae).forEach(function(k){ if(faltasMae(S.mae[k]).length) r.maeInc++; if(S.mae[k].empaqueNuevo) r.maeEmp++; });
+  Object.keys(S.mae).forEach(function(k){ if(faltasMae(S.mae[k],k).length) r.maeInc++; if(S.mae[k].empaqueNuevo) r.maeEmp++; });
   var M=S.matriz[co]; if(M){ r.mtzSin=0; Object.keys(M).forEach(function(k){ if(!M[k].auxiliarId&&!esVirtual(k)) r.mtzSin++; }); }
   return r;
 }
@@ -1561,7 +1571,7 @@ var MA={f:"todos",q:""};
 VIEWS.maestro=function(){
   topbar("Maestro de productos",subtituloUsuario(),true);
   var ks=Object.keys(S.mae), c={inc:0,desc:0,barras:0,gl:0,pv:0};
-  ks.forEach(function(k){ var f=faltasMae(S.mae[k]); if(f.length) c.inc++; if(f.indexOf("descripción")>=0) c.desc++; if(f.indexOf("barras")>=0) c.barras++; if(f.indexOf("grupo")>=0||f.indexOf("línea")>=0) c.gl++; if(f.indexOf("peso")>=0||f.indexOf("volumen")>=0) c.pv++; });
+  ks.forEach(function(k){ var f=faltasMae(S.mae[k],k); if(f.length) c.inc++; if(f.indexOf("descripción")>=0) c.desc++; if(f.indexOf("barras")>=0) c.barras++; if(f.indexOf("grupo")>=0||f.indexOf("línea")>=0) c.gl++; if(f.indexOf("peso")>=0||f.indexOf("volumen")>=0) c.pv++; });
   var h='<h1>Maestro de productos</h1><p class="muted small">Compartido por las 5 ciudades. Se alimenta solo: cada referencia nueva que llegue en un listado se registra aquí y queda pendiente hasta completar sus datos.</p>';
   h+='<div class="kpis"><div class="kpi"><b>'+nf(ks.length)+'</b><span>Productos</span></div><div class="kpi"><b>'+nf(c.inc)+'</b><span>Incompletos</span></div><div class="kpi"><b>'+nf(ks.length-c.inc)+'</b><span>Completos</span></div></div>';
   var sinCero=ks.filter(function(k){ return /^\d{1,5}$/.test(k); }).length;
@@ -1571,13 +1581,13 @@ VIEWS.maestro=function(){
   h+='<input type="search" id="maq" placeholder="Buscar referencia o descripción" value="'+esc(MA.q)+'" style="margin-top:8px">';
   var q=normH(MA.q);
   var lista=ks.filter(function(k){
-    var d=S.mae[k], f=faltasMae(d);
+    var d=S.mae[k], f=faltasMae(d,k);
     if(MA.f==="emp"&&!d.empaqueNuevo) return false; if(MA.f==="inc"&&!f.length) return false; if(MA.f==="desc"&&f.indexOf("descripción")<0) return false; if(MA.f==="barras"&&f.indexOf("barras")<0) return false;
     if(MA.f==="gl"&&f.indexOf("grupo")<0&&f.indexOf("línea")<0) return false; if(MA.f==="pv"&&f.indexOf("peso")<0&&f.indexOf("volumen")<0) return false;
     return !q||normH(k+" "+(d.d||"")).indexOf(q)>=0;
   }).sort(ordenRef);
   h+='<p class="small muted">'+nf(lista.length)+' productos'+(lista.length>100?' (se muestran los primeros 100: usa el buscador)':'')+'</p><button class="btn ghost sm" data-act="maeexportar">Descargar la lista (Excel)</button>';
-  h+=lista.slice(0,100).map(function(k){ var d=S.mae[k], f=faltasMae(d);
+  h+=lista.slice(0,100).map(function(k){ var d=S.mae[k], f=faltasMae(d,k);
     return '<button class="task" data-act="maeabrir" data-k="'+esc(k)+'"><div class="tt"><b class="mono">'+esc(k)+'</b>'+(f.length?'<span class="chip st-nov">Falta: '+esc(f.slice(0,3).join(", "))+(f.length>3?"…":"")+'</span>':'<span class="chip st-ok">Completo</span>')+'</div><div class="sub">'+esc(d.d||"(sin descripción)")+'</div><div class="mini"><span class="chip">Emp. '+esc(d.u||1)+'</span>'+(d.empaqueNuevo?'<span class="chip st-nov">Cambió a '+esc(d.empaqueNuevo)+'</span>':"")+(d.g?'<span class="chip">'+esc(d.g)+'</span>':'')+(d.l?'<span class="chip">'+esc(d.l)+'</span>':'')+'</div></button>'; }).join("");
   h+='<div class="sp"></div><button class="btn gold block" data-act="maenuevo">+ Agregar producto</button><div class="sp"></div>'+
     '<div class="card gold"><b>Cargar maestro (Excel)</b><p class="small muted">Columnas: Referencia, Descripción, Código de barras, Factor U.M., GRUPO SHOPPER, LINEA PROVEEDOR, 001-PESO INDIVIDUAL, 001-ANCHO/ALTO/PROFUNDIDAD EMBALAJE y 001-VOLUMEN INDIVIDUAL. También acepta la hoja MAESTRO con U.M. y Desc. U.M. (una fila por presentación). Completa lo que falte sin borrar lo existente.</p><button class="btn block" data-act="maecargar">Cargar maestro</button><div class="sp"></div><button class="btn ghost sm" data-act="plantilla" data-t="maestro">Descargar plantilla</button></div>'+
@@ -1591,11 +1601,11 @@ function hojaProducto(k){
   var histHtml=(d.histEmpaque&&d.histEmpaque.length)?'<p class="small muted">Historial de empaque: '+d.histEmpaque.slice(-4).map(function(h){ return esc(h.de)+" → "+esc(h.a)+" ("+esc(String(h.fecha||"").slice(0,10))+")"; }).join(" · ")+'</p>':"";
   var bg=abrirSheet('<h3>'+(nuevo?'Nuevo producto':esc(k))+'</h3>'+
     (nuevo?'<label class="lb">Referencia</label><input id="mpRef" type="text" autocapitalize="characters">':'')+
-    '<label class="lb">Descripción</label><input id="mpD" type="text" value="'+esc(d.d||"")+'">'+
-    '<label class="lb">Código de barras</label><input id="mpB" type="text" inputmode="numeric" value="'+esc(d.b||"")+'">'+
+    '<label class="lb">Descripción</label><input id="mpD" type="text" value="'+esc(d.d||"")+'"'+(nuevo?'':' readonly style="background:#eee"')+'>'+
+    '<label class="lb">Código de barras</label><input id="mpB" type="text" inputmode="numeric" value="'+esc(d.b||"")+'"><label class="lb" style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" id="mpSB" '+(d.sinBarras?'checked':'')+'> No lleva código de barras</label>'+
     '<div class="row"><div class="grow"><label class="lb">Unidades por caja</label><input id="mpU" type="number" min="1" value="'+esc(d.u||1)+'"></div><div class="grow"><label class="lb">Peso individual (kg)</label><input id="mpP" type="number" step="any" value="'+esc(d.p||"")+'"></div></div>'+
-    '<label class="lb">Grupo shopper</label><input id="mpG" type="text" value="'+esc(d.g||"")+'">'+
-    '<label class="lb">Línea proveedor</label><input id="mpL" type="text" value="'+esc(d.l||"")+'">'+
+    '<label class="lb">Grupo shopper</label><input id="mpG" type="text" value="'+esc(d.g||"")+'"'+(nuevo?'':' readonly style="background:#eee"')+'>'+
+    '<label class="lb">Línea proveedor</label><input id="mpL" type="text" value="'+esc(d.l||"")+'"'+(nuevo?'':' readonly style="background:#eee"')+'>'+
     '<div class="row"><div class="grow"><label class="lb">Volumen individual</label><input id="mpVi" type="number" step="any" value="'+esc(d.vi||"")+'"></div><div class="grow"><label class="lb">Volumen embalaje</label><input id="mpVe" type="number" step="any" value="'+esc(d.ve||"")+'"></div></div>'+
     alertEmp+alertMedHtml(d)+histHtml+((d.hist&&d.hist.length)?'<details><summary class="small muted">Últimos cambios ('+d.hist.length+')</summary>'+d.hist.slice(-8).reverse().map(function(h){ return '<p class="small muted" style="margin:2px 0">'+esc(String(h.en||"").slice(0,16).replace("T"," "))+' · '+esc(nombreDe(h.por)||h.por)+' · '+esc(h.c)+': '+esc(h.de===""?"(vacío)":h.de)+' → '+esc(h.a===""||h.a===0?"(vacío)":h.a)+'</p>'; }).join("")+'</details>':"")+'<div class="sp"></div><button class="btn gold block" id="mpOk">Guardar</button><div class="sp"></div><button class="btn ghost block" id="mpX">Cancelar</button>'+(nuevo?'':'<div class="sp"></div><button class="btn red block" id="mpDel">Eliminar producto</button>'));
   $("#mpX",bg).onclick=cerrarSheet;
@@ -1615,7 +1625,7 @@ function hojaProducto(k){
   $("#mpOk",bg).onclick=async function(){
     var ref=nuevo?($("#mpRef",bg).value||"").trim().toUpperCase():k; if(!ref){ toast("Escribe la referencia"); return; }
     var v=function(id){ return ($(id,bg).value||"").trim(); }, n=function(id){ var x=parseFloat(String($(id,bg).value).replace(",",".")); return x>0?x:0; };
-    var o=Object.assign({},S.mae[ref]||{},{d:v("#mpD"),b:v("#mpB"),u:n("#mpU")||1,g:v("#mpG"),l:v("#mpL"),p:n("#mpP"),vi:n("#mpVi"),ve:n("#mpVe"),origen:(S.mae[ref]&&S.mae[ref].origen)||"manual",actualizadoEn:ahora()});
+    var o=Object.assign({},S.mae[ref]||{},{d:v("#mpD"),b:v("#mpB"),u:n("#mpU")||1,g:v("#mpG"),l:v("#mpL"),sinBarras:!!$("#mpSB",bg).checked,p:n("#mpP"),vi:n("#mpVi"),ve:n("#mpVe"),origen:(S.mae[ref]&&S.mae[ref].origen)||"manual",actualizadoEn:ahora()});
     var pu=(S.mae[ref]||{}).u; if(S.mae[ref]&&pu&&o.u!==pu){ o.histEmpaque=(S.mae[ref].histEmpaque||[]).concat([{de:pu,a:o.u,fecha:ahora(),por:S.me.id}]); o.empaqueNuevo=0; }
     try{ await DB.set("maestro",ref,o); S.mae[ref]=o; cerrarSheet(); toast("Producto "+ref+" guardado"); render(); }
     catch(e){ toast("No se pudo guardar: "+(e.message||e)); }
@@ -1732,7 +1742,7 @@ async function registrarPendientes(items,co){
     else { var c={}, ch=false, ue=it.ue>0?it.ue:0;
       if(ue>1&&(!prev.u||prev.u<=1)){ c.u=ue; ch=true; }
       else if(ue&&prev.u>1&&ue!==prev.u&&prev.empaqueIgnorado!==ue&&prev.empaqueNuevo!==ue){ c.empaqueNuevo=ue; c.empaqueDetectadoEn=ahora(); ch=true; }
-      else if(ue&&ue===prev.u&&prev.empaqueNuevo){ c.empaqueNuevo=0; ch=true; } if(!prev.d&&it.desc){ c.d=it.desc; ch=true; } if(!prev.b&&it.bar){ c.b=it.bar; ch=true; } if((!prev.g||/^SIN /i.test(prev.g))&&lim(it.grupo)){ c.g=it.grupo; ch=true; } if((!prev.l||/^SIN /i.test(prev.l))&&lim(it.linea)){ c.l=it.linea; ch=true; } if(!(prev.p>0)&&it.p>0){ c.p=it.p; ch=true; } if(!(prev.vi>0)&&it.vi>0){ c.vi=it.vi; ch=true; } if(!(prev.ve>0)&&it.ve>0){ c.ve=it.ve; ch=true; } if(!prev.mc&&it.mc){ c.mc=it.mc; ch=true; } var dm=medDistintas(prev,it); if(dm){ c.medNueva=dm; ch=true; } else if(prev.medNueva&&medIguales(prev,it)){ c.medNueva=0; ch=true; } if(ch) rellenar.push({id:it.ref,datos:Object.assign({},prev,c)}); }
+      else if(ue&&ue===prev.u&&prev.empaqueNuevo){ c.empaqueNuevo=0; ch=true; } if(!prev.d&&it.desc){ c.d=it.desc; ch=true; } if(!prev.b&&it.bar){ c.b=it.bar; if(prev.sinBarras) c.sinBarras=false; ch=true; } if((!prev.g||/^SIN /i.test(prev.g))&&lim(it.grupo)){ c.g=it.grupo; ch=true; } if((!prev.l||/^SIN /i.test(prev.l))&&lim(it.linea)){ c.l=it.linea; ch=true; } if(!(prev.p>0)&&it.p>0){ c.p=it.p; ch=true; } if(!(prev.vi>0)&&it.vi>0){ c.vi=it.vi; ch=true; } if(!(prev.ve>0)&&it.ve>0){ c.ve=it.ve; ch=true; } if(!prev.mc&&it.mc){ c.mc=it.mc; ch=true; } var dm=medDistintas(prev,it); if(dm){ c.medNueva=dm; ch=true; } else if(prev.medNueva&&medIguales(prev,it)){ c.medNueva=0; ch=true; } if(ch) rellenar.push({id:it.ref,datos:Object.assign({},prev,c)}); }
     if(!M[it.ref]) nuevasL.push({id:it.ref,datos:{referencia:it.ref,descItem:it.desc||(prev&&prev.d)||"",zona:"",ubicacion:"",secuencia:0,auxiliarId:"",origen:"listado",actualizadoEn:ahora(),actualizadoPor:S.me?S.me.id:""}});
   });
   if(nuevosM.length||rellenar.length) await DB.setMany("maestro",nuevosM.concat(rellenar));
@@ -1773,7 +1783,7 @@ ACT.mtexportar=function(){
 };
 ACT.maeexportar=function(){
   var q=normH(MA.q), ks=Object.keys(S.mae).filter(function(k){
-    var d=S.mae[k], f=faltasMae(d);
+    var d=S.mae[k], f=faltasMae(d,k);
     if(MA.f==="emp"&&!d.empaqueNuevo) return false; if(MA.f==="inc"&&!f.length) return false; if(MA.f==="desc"&&f.indexOf("descripción")<0) return false; if(MA.f==="barras"&&f.indexOf("barras")<0) return false;
     if(MA.f==="gl"&&f.indexOf("grupo")<0&&f.indexOf("línea")<0) return false; if(MA.f==="pv"&&f.indexOf("peso")<0&&f.indexOf("volumen")<0) return false;
     return !q||normH(k+" "+(d.d||"")).indexOf(q)>=0;
@@ -2072,7 +2082,7 @@ ACT.nvarchivos=function(){
       omit+=nRep; EXCL+=(r.excl||0); detalle.push({n:it.f.name,l:aport,d:Object.keys(propios).length-nRep,t:r.tipo});
     });
     if(!todas.length){ NUEVA={errores:err}; render(); toast(err[0]||"No hay líneas para cargar"); return; }
-    crearSesiones(todas,detalle,omit,err);
+    preguntarModoCarga(todas,detalle,omit,err);
   });
 };
 /* Una sesion por centro de operacion: cada linea se asigna por el prefijo de su bodega (06 Pereira, 07 Armenia…) */
@@ -2115,7 +2125,7 @@ function armarSesion(raw,co,iguales){
   Object.keys(g).forEach(function(k){ ciu[k]=consolidar(desglosar(g[k],co).lineas).map(function(x){ return [x.ref,x.total]; }); });
   return {co:co,des:des,items:items,docs:Object.keys(dd).length,unid:items.reduce(function(s,x){ return s+x.total; },0),ciu:ciu,dl:dl,bod:(lineas.filter(function(l){ return l.bod; })[0]||{}).bod||""};
 }
-async function crearSesionDe(N,detalle){
+async function crearSesionDe(N,detalle,opts){ opts=opts||{};
   var M=await cargarMatriz(N.co), rep=repartirPorMatriz(N.items,M,N.co), co=N.co, ciudad=(ciudadPorCo(co)||{nombre:co}).nombre;
   /* Lo que la matriz no asigna se reparte equitativamente entre los auxiliares activos del C.O. (el que va con menos referencias recibe primero) */
   var auxs=usuariosDe(co,"operario").filter(function(u){ return PART.sel[u.id]; });
@@ -2127,7 +2137,7 @@ async function crearSesionDe(N,detalle){
     });
     rep.sin=[]; Object.keys(rep.por).forEach(function(k){ rep.por[k].sort(function(a,b){ return (a.seq||1e9)-(b.seq||1e9)||ordenRef(a.ref,b.ref); }); });
   }
-  var titulo="Alistamiento "+ciudad+" "+hoy(), sid="S"+hoy().slice(2).replace(/-/g,"")+"-"+rid(3);
+  var titulo="Alistamiento "+ciudad+" "+hoy()+(opts.sufijo||""), sid="S"+hoy().slice(2).replace(/-/g,"")+"-"+rid(3);
   var reg={maestro:0,completados:0,matriz:0}; try{ reg=await registrarPendientes(N.items,co); }catch(e){}
   N.items.forEach(function(it){ it.cemp=avisoEmpaque(it.ref); });
   var docs=Object.keys(rep.por).map(function(a){ return tareaDoc("alistamiento",sid,titulo,co,a,rep.por[a]); });
@@ -2135,7 +2145,8 @@ async function crearSesionDe(N,detalle){
   await DB.set("ops_sesiones",sid,{modulo:"alistamiento",co:co,ciudad:ciudad,titulo:titulo,fecha:hoy(),creadoPor:S.me.nombre,creadoPorId:S.me.id,creadoEn:ahora(),totalRefs:N.items.length,totalUnidades:N.unid,docs:N.docs,bod:N.bod,ciu:N.ciu,archivos:detalle.map(function(a){ return {n:a.n,t:a.t,l:a.l}; })});
   await DB.setMany("ops_tareas",docs);
   /* lineas por documento: Despacho las toma de aqui, sin volver a cargar los archivos */
-  try{ var dk=Object.keys(N.dl||{}); if(dk.length) await DB.setMany("ops_docs",dk.map(function(k){ return {id:k,datos:{co:co,sid:sid,t:N.dl[k].t,cli:N.dl[k].cli,ciu:N.dl[k].ciu||"",v:Math.round(N.dl[k].vd>0?N.dl[k].vd:(N.dl[k].v>0?N.dl[k].v:(N.dl[k].cv||0))),vt:(N.dl[k].vd>0||N.dl[k].v>0)?"":(N.dl[k].cv>0?"costo":""),fec:N.dl[k].fec||"",bod:N.dl[k].bod||"",ped:N.dl[k].ped||"",nota:N.dl[k].nota||"",pago:N.dl[k].pago||"",barr:N.dl[k].barr||"",dir:N.dl[k].dir||"",fa:N.dl[k].fa||"",fb:N.dl[k].fb||"",l:N.dl[k].l}}; })); }catch(e){}
+  if(opts.existentes){ try{ for(var q=0;q<opts.existentes.length;q+=20) await Promise.all(opts.existentes.slice(q,q+20).map(function(id){ return DB.patch("ops_docs",id,{sid:sid,pool:false}); })); }catch(e){} }
+  else try{ var dk=Object.keys(N.dl||{}); if(dk.length) await DB.setMany("ops_docs",dk.map(function(k){ return {id:k,datos:{co:co,sid:sid,t:N.dl[k].t,cli:N.dl[k].cli,ciu:N.dl[k].ciu||"",v:Math.round(N.dl[k].vd>0?N.dl[k].vd:(N.dl[k].v>0?N.dl[k].v:(N.dl[k].cv||0))),vt:(N.dl[k].vd>0||N.dl[k].v>0)?"":(N.dl[k].cv>0?"costo":""),fec:N.dl[k].fec||"",bod:N.dl[k].bod||"",ped:N.dl[k].ped||"",nota:N.dl[k].nota||"",pago:N.dl[k].pago||"",barr:N.dl[k].barr||"",dir:N.dl[k].dir||"",fa:N.dl[k].fa||"",fb:N.dl[k].fb||"",l:N.dl[k].l}}; })); }catch(e){}
   
   return {sid:sid,co:co,docs:docs.length,reg:reg};
 }
@@ -2467,7 +2478,7 @@ ACT.eliminarcargue=async function(el,d){
 var CON={docs:null}, SELP={}, REPD={q:"",placa:"",fecha:"",modo:"doc",transp:"",pl:""};
 
 /* Documentos de la planilla que NO se separaron en el alistamiento: error operativo, el vehiculo no se puede publicar */
-function sinAlistarDe(pl){ if(!pl||pl.revision||!CON.docs) return []; return pl.facs.filter(function(f){ return !CON.docs[f]&&!reenvDe()[f]; }); }
+function sinAlistarDe(pl){ if(!pl||pl.revision||!CON.docs) return []; return pl.facs.filter(function(f){ return (!CON.docs[f]||CON.docs[f].pool)&&!reenvDe()[f]; }); }
 function errorSinAlistarHtml(pl,corto){
   var s=sinAlistarDe(pl);
   return '<div class="hint" style="margin-top:6px;border-left:4px solid #c0392b;color:#c0392b"><b>Error operativo: '+s.length+' documento'+(s.length>1?'s':'')+' sin separar</b> ('+listaDocs(s,corto?4:15)+'). No se puede publicar este vehículo con mercancía que no está en el carro.'+(corto?'':'<br><span class="muted">Sepárala en un alistamiento si sí va, o quita esos documentos de la planilla en el ERP y vuelve a cargar la PLF/PLI.</span>')+'</div>';
@@ -2531,7 +2542,7 @@ function conciliar(){
   var amb=DF.fecha||"", enPl={}, ord=[];
   pls.forEach(function(p){ p.facs.forEach(function(f){ if(!enPl[f]) enPl[f]=p; }); });
   pls.forEach(function(p){ if(amb&&p.fecha!==amb) return; p.facs.forEach(function(f){ if(ord.indexOf(f)<0) ord.push(f); }); });
-  var sinPlanilla=Object.keys(CON.docs).filter(function(k){ if(enPl[k]||!docVigente(k)) return false; if(!amb) return true; var fs=fechaDeSid(CON.docs[k].sid); return !fs||fs===amb; });
+  var sinPlanilla=Object.keys(CON.docs).filter(function(k){ if(enPl[k]||!docVigente(k)||(CON.docs[k]&&CON.docs[k].pool)) return false; if(!amb) return true; var fs=fechaDeSid(CON.docs[k].sid); return !fs||fs===amb; });
   var sinAlistar=ord.filter(function(f){ return !CON.docs[f]&&!reenvDe()[f]; });
   var dif=[];
   ord.forEach(function(f){
@@ -3037,7 +3048,7 @@ function erColsOn(){ var s=null; try{ s=JSON.parse(LS.raw("ops_er_cols")||"null"
 function erFilas(){
   return Object.keys(ER.docs).map(function(id){ var d=ER.docs[id]||{}, m=docMedidas(id), rt=docEnRuta(id), al=docAlistado(id);
     return {id:id,fec:d.fec||fechaDeSid(d.sid)||"",bod:d.bod||"",cli:d.cli||"",ped:d.ped||"",nota:d.nota||"",ciu:d.ciu||"SIN CIUDAD",barr:d.barr||"",dir:d.dir||"",pago:d.pago||"",
-      cor:rutaDe(d.ciu||""),cj:m.cj||0,kg:m.kg||0,m3:m.m3||0,val:d.v||0,vt:d.vt||"",fa:d.fa||"",fb:d.fb||"",ali:al===true?"Alistado":al===false?"En alistamiento":"Sin estado",
+      cor:rutaDe(d.ciu||""),cj:m.cj||0,kg:m.kg||0,m3:m.m3||0,val:d.v||0,vt:d.vt||"",fa:d.fa||"",fb:d.fb||"",pool:!!d.pool,ali:d.pool?"Pendiente de alistar":(al===true?"Alistado":al===false?"En alistamiento":"Sin estado"),
       veh:rt?(rt.d.placa+" · carga "+rt.d.carga+(rt.d.estado==="publicada"?" ✔":"")):ER_SIN,rt:rt}; });
 }
 function erFiltradas(todas){
@@ -3070,7 +3081,7 @@ function erPanelHtml(){
 function erGuiaHtml(todas){
   var tot=todas.length, asig=todas.filter(function(r){ return r.rt; }).length, sin=tot-asig, selSin=erSelIds().filter(function(i){ return !docEnRuta(i); }).length;
   var porCiu={}; todas.forEach(function(r){ if(!r.rt) porCiu[r.ciu]=(porCiu[r.ciu]||0)+1; });
-  var abiertas=ER.rutas.filter(function(r){ return r.d.estado!=="publicada"; }).length, enAl=todas.filter(function(r){ return r.rt&&r.ali==="En alistamiento"; }).length;
+  var abiertas=ER.rutas.filter(function(r){ return r.d.estado!=="publicada"; }).length, enAl=todas.filter(function(r){ return r.rt&&(r.ali==="En alistamiento"||r.ali==="Pendiente de alistar"); }).length;
   var h='<div class="card"><div class="row"><b class="grow">Guía de enrutamiento</b><span class="chip '+(sin?'st-nov':'st-ok')+'">'+(sin?'Faltan '+nf(sin)+' por enrutar':'Todo enrutado')+'</span></div>'+barra(tot?asig/tot:0,true)+'<div class="small muted" style="margin:4px 0">Enrutados '+nf(asig)+' de '+nf(tot)+' documentos'+(abiertas?' · '+abiertas+' carga'+(abiertas>1?'s':'')+' por publicar':'')+'</div>';
   if(sin){ h+='<div class="small" style="margin-bottom:4px">Sin vehículo, por ciudad (toca una para verlos):</div><div class="row" style="flex-wrap:wrap;gap:6px">'+Object.keys(porCiu).sort().map(function(c){ return '<span class="chip btn2 st-nov" data-act="erguia" data-c="'+esc(c)+'">'+esc(c)+' · '+porCiu[c]+'</span>'; }).join("")+'</div>'; }
   if(selSin) h+='<div class="hint" style="margin-top:6px">Tienes <b>'+selSin+'</b> documento'+(selSin>1?'s':'')+' elegido'+(selSin>1?'s':'')+' que aún no se ha'+(selSin>1?'n':'')+' asignado a un vehículo.</div>';
@@ -3083,7 +3094,7 @@ function erCeldas(r,cols){
     if(c.num) return '<td style="text-align:right">'+(c.k==="val"?(v>0?nf(v)+(r.vt==="costo"?'<small class="muted" title="Costo (TBV)"> c</small>':''):''):nf(v,c.k==="m3"?2:0))+'</td>';
     if(c.k==="nota"||c.k==="dir") return '<td class="small" title="'+esc(v)+'" style="max-width:'+c.w+'px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(v)+'</td>';
     if(c.k==="veh") return '<td>'+(r.rt?'<span class="chip '+(r.rt.d.estado==="publicada"?'st-ok':'info')+'">'+esc(v)+'</span>':'<span class="muted">'+esc(v)+'</span>')+'</td>';
-    if(c.k==="ali") return '<td><span class="chip '+(v==="Alistado"?'st-ok':v==="En alistamiento"?'st-nov':'info')+'">'+esc(v)+'</span></td>';
+    if(c.k==="ali") return '<td><span class="chip '+(v==="Alistado"?'st-ok':(v==="En alistamiento"||v==="Pendiente de alistar")?'st-nov':'info')+'">'+esc(v)+'</span></td>';
     return '<td style="white-space:nowrap;max-width:'+c.w+'px;overflow:hidden;text-overflow:ellipsis" title="'+esc(v)+'">'+esc(v)+'</td>'; }).join("");
 }
 function erTablaHtml(rs,cols){
@@ -3110,26 +3121,26 @@ VIEWS.enrut=function(){
   if(!puedeEnrutar()){ app('<div class="empty">El Enrutador está en piloto y aún no está habilitado para tu usuario.</div>'); return; }
   ER.fil=ER.fil||{}; ER.sort=ER.sort||{c:"ciu",d:1};
   var todas=erFilas(), rs=erFiltradas(todas), cols=erColsOn();
-  var h=selectorCiudad("erco")+avisoObra()+'<div class="row" style="margin:0 0 6px"><button class="btn ghost sm" data-act="limpiar">Limpiar residuos</button><button class="btn ghost sm" data-act="erexcel">Descargar enrutamiento (Excel)</button></div><h1>Enrutador</h1>'+
+  var h=selectorCiudad("erco")+avisoObra()+'<div class="row" style="margin:0 0 6px"><button class="btn ghost sm" data-act="limpiar">Limpiar residuos</button><button class="btn ghost sm" data-act="erguiasiesa">Guía para SIESA (Excel)</button><button class="btn ghost sm" data-act="erexcel">Enrutamiento completo (Excel)</button></div><h1>Enrutador</h1>'+
     '<div class="hint">Elige documentos en la hoja (casillas; con Mayús eliges un rango), mira el peso y la cubicación de lo elegido y asígnalos a una <b>placa y una carga</b>. Cada columna se puede filtrar con varias opciones. Esto sirve de guía para las planillas del ERP; un documento va completo en un solo vehículo. Para sacar un documento del consolidado, márcalo «Aparte» en su carga.</div>';
   if(ER.err) h+='<div class="hint warn">'+esc(ER.err)+'</div>';
   if(ER.cargando&&!todas.length) h+='<div class="empty">Cargando documentos…</div>';
-  h+='<div class="erpanel" id="erPanel">'+erPanelHtml()+'</div><div id="erGuia">'+erGuiaHtml(todas)+'</div>';
+  h+='<div class="erpanel" id="erPanel">'+erPanelHtml()+'</div><div id="erGuia">'+erGuiaHtml(todas)+'</div><div id="erAlist">'+erAlistHtml(todas)+'</div>';
   h+='<div class="row" style="flex-wrap:wrap;margin:8px 0"><input type="search" id="erq" class="grow" placeholder="Buscar en documento, cliente, pedido, notas, ciudad, barrio o filtros A/B" value="'+esc(ER.q)+'"><span class="chip btn2 '+(ER.ocultar?"sel":"")+'" data-act="erocultar">'+(ER.ocultar?'☑':'☐')+' Ocultar los ya asignados</span><button class="btn ghost sm" id="erCols" type="button">Columnas ▾</button><button class="btn ghost sm" data-act="ersinfil">Quitar filtros</button></div>';
   h+='<p class="small muted" id="erCuenta">'+nf(rs.length)+' de '+nf(todas.length)+' documentos</p><div id="erTabla">'+erTablaHtml(rs,cols)+'</div>';
   h+=erCargasHtml();
   h+='<p class="small muted">La planilla del ERP se carga después en Despacho solo para comparar contra lo enrutado.</p>';
-  app(h); $("#app").classList.add("wide"); erEnlazar();
+  app(h); $("#app").classList.add("wide"); erEnlazar(); erEnlazarAlist();
 };
 function erRefrescarPanel(){ var p=$("#erPanel"); if(!p) return; var pl=($("#erpl")||{}).value, ca=($("#erca")||{}).value; if(pl!=null) ER.placa=pl; if(ca) ER.carga=ca; p.innerHTML=erPanelHtml(); erEnlazarPanel(); }
 function erRefrescarTabla(){
   var todas=erFilas(), rs=erFiltradas(todas), cols=erColsOn(), t=$("#erTabla"); if(!t) return;
-  t.innerHTML=erTablaHtml(rs,cols); var c=$("#erCuenta"); if(c) c.textContent=nf(rs.length)+" de "+nf(todas.length)+" documentos"; var g=$("#erGuia"); if(g) g.innerHTML=erGuiaHtml(todas); ER._vis=rs.map(function(r){ return r.id; });
+  t.innerHTML=erTablaHtml(rs,cols); var c=$("#erCuenta"); if(c) c.textContent=nf(rs.length)+" de "+nf(todas.length)+" documentos"; var g=$("#erGuia"); if(g) g.innerHTML=erGuiaHtml(todas); var al=$("#erAlist"); if(al){ al.innerHTML=erAlistHtml(todas); erEnlazarAlist(); } ER._vis=rs.map(function(r){ return r.id; });
 }
 function erSelUI(){
   $$("#erTabla tbody tr").forEach(function(tr){ var d=tr.getAttribute("data-d"), on=!!ER.sel[d]; tr.classList.toggle("ersel",on); var ck=tr.querySelector(".erck"); if(ck) ck.checked=on; });
   var all=$("#erall"); if(all){ var vis=ER._vis||[]; all.checked=vis.length>0&&vis.every(function(i){ return ER.sel[i]; }); }
-  erRefrescarPanel(); var g=$("#erGuia"); if(g) g.innerHTML=erGuiaHtml(erFilas());
+  erRefrescarPanel(); var g=$("#erGuia"); if(g) g.innerHTML=erGuiaHtml(erFilas()); var al=$("#erAlist"); if(al){ al.innerHTML=erAlistHtml(erFilas()); erEnlazarAlist(); }
 }
 function erEnlazarPanel(){ var a=$("#erpl"), b=$("#erca"); if(a) a.onchange=function(){ ER.placa=a.value; erRefrescarPanel(); }; if(b) b.onchange=function(){ ER.carga=b.value; erRefrescarPanel(); }; }
 function erEnlazar(){
@@ -4159,8 +4170,8 @@ async function limpiarResiduos(co,silencioso){
   try{
     var ses=await DB.list("ops_sesiones",{filter:{"datos->>co":"eq."+co},all:true,select:"id"}), sesOk={}; ses.forEach(function(r){ sesOk[r.id]=1; });
     /* 1. documentos y tareas de alistamiento de sesiones que ya no existen */
-    var docs=await DB.list("ops_docs",{filter:{"datos->>co":"eq."+co},all:true,select:"id,sid:datos->>sid"}), vivos={};
-    for(var i=0;i<docs.length;i++){ if(!sesOk[docs[i].sid]){ await DB.del("ops_docs",docs[i].id); rep.docs++; } else vivos[docs[i].id]=1; }
+    var docs=await DB.list("ops_docs",{filter:{"datos->>co":"eq."+co},all:true,select:"id,sid:datos->>sid,pool:datos->>pool"}), vivos={};
+    for(var i=0;i<docs.length;i++){ if(docs[i].pool!=="true"&&!sesOk[docs[i].sid]){ await DB.del("ops_docs",docs[i].id); rep.docs++; } else vivos[docs[i].id]=1; }
     var ta=await tareasDe({"datos->>co":"eq."+co,"datos->>modulo":"eq.alistamiento"});
     for(var a=0;a<ta.length;a++){ if(!sesOk[ta[a].datos.sid]){ await DB.del("ops_tareas",ta[a].id); rep.tareas++; } }
     /* 2. rutas del enrutador: sin documentos vivos o publicadas sin cargues */
@@ -4306,6 +4317,25 @@ ACT.reabrirtarea=async function(){
   if(!confirm("¿Reabrir esta tarea? Vuelve a quedar en curso para que el auxiliar la termine y la finalice de nuevo.")) return;
   try{ var c={estado:"en_curso",finalizadoEn:null,reabiertoEn:ahora(),reabiertoPor:S.me.id,actualizadoEn:ahora()}; await DB.patch("ops_tareas",W.id,c); Object.assign(W.d,c); toast("Tarea reabierta"); render(); }
   catch(e){ toast("No se pudo reabrir: "+(e.message||e),4500); }
+};
+
+/* ---- coordinación: finalizar en nombre del auxiliar (con observación) y finalizar en bloque lo que está al 100 % ---- */
+ACT.finalizarcoord=async function(){
+  if(!W||!esCoord()||W.d.estado==="completada") return; var a=avanceW();
+  var obs=String(prompt("Vas a finalizar esta tarea en nombre de "+(W.d.asignadoNombre||"el auxiliar")+(a.pend>0?" (quedan "+a.pend+" referencias sin marcar)":"")+".\nEscribe la observación (obligatoria):","")||"").trim();
+  if(obs.length<3){ toast("Escribe la observación para finalizar en nombre del auxiliar",4000); return; }
+  try{ var c={estado:"completada",finalizadoEn:ahora(),finalizadoPor:S.me.id,finalizadaPorCoordinacion:true,obsCierre:obs,pendCierre:a.pend,actualizadoEn:ahora()};
+    await DB.patch("ops_tareas",W.id,c); Object.assign(W.d,c); toast("Tarea finalizada en nombre del auxiliar",3500); render(); }
+  catch(e){ toast("No se pudo finalizar: "+(e.message||e),4500); }
+};
+ACT.finalizar100=async function(){
+  if(!esCoord()) return; var ls=(TB.datos&&TB.datos.tareas||[]).filter(function(x){ var d=x.datos, hh=(d.ok||0)+(d.parc||0)+(d.no||0); return d.estado!=="completada"&&d.total>0&&hh>=d.total; });
+  if(!ls.length){ toast("No hay tareas al 100 % sin finalizar"); return; }
+  if(!confirm("Se finalizarán "+ls.length+" tareas que ya tienen todo marcado, en nombre de cada auxiliar. Queda registrado que las finalizó coordinación. ¿Continuar?")) return;
+  try{ toast("Finalizando…",8000); var c={estado:"completada",finalizadoEn:ahora(),finalizadoPor:S.me.id,finalizadaPorCoordinacion:true,obsCierre:"Todo estaba marcado; finalizada por coordinación",pendCierre:0,actualizadoEn:ahora()};
+    for(var i=0;i<ls.length;i+=20) await Promise.all(ls.slice(i,i+20).map(function(x){ return DB.patch("ops_tareas",x.id,c); }));
+    toast(ls.length+" tareas finalizadas"); cargarTablero(); }
+  catch(e){ toast("No se pudieron finalizar todas: "+(e.message||e),5000); }
 };
 
 /* ===== 66f_semaforos_embed.js ===== */
@@ -4570,6 +4600,100 @@ ACT.aprech=async function(el,d){
   render();
 };
 
+/* ===== 68_tramo3.js ===== */
+/* ====================== ENRUTADOR · TRAMO 3: enrutar primero y alistar por vehículo ======================
+   Al cargar los archivos la app pregunta «¿Crear alistamiento ahora o enrutar primero?».
+   - Crear ahora: igual que siempre (un alistamiento consolidado repartido por la matriz).
+   - Enrutar primero: los documentos se guardan en ops_docs como «pool» (sid vacío, pool:true), sin tareas; esperan en el Enrutador con estado
+     «Pendiente de alistar». Desde el Enrutador se crea el alistamiento consolidado (todo lo pendiente o la selección) o POR VEHÍCULO (una orden por
+     placa y carga). En todos los casos cada auxiliar alista las referencias que tiene en su matriz; lo que la matriz no asigna se reparte en partes
+     iguales entre quienes alistan hoy (lista vertical, nadie marcado por defecto, con aviso si no se elige a nadie).
+   Los documentos «pool» no cuentan como «separados sin planilla» en Despacho ni permiten publicar una carga hasta que se alisten. */
+function preguntarModoCarga(todas,detalle,omit,err){
+  var n={}; todas.forEach(function(l){ if(l.doc) n[l.doc]=1; }); n=Object.keys(n).length;
+  var bg=abrirSheet('<h3>¿Qué hacemos con estos documentos?</h3><p class="small muted">'+nf(n)+' documentos, '+nf(todas.length)+' líneas.</p>'+
+    '<button class="btn gold block" id="mcAhora">Crear el alistamiento ahora</button><p class="small muted" style="margin-top:4px">Un alistamiento consolidado, repartido según la matriz, como hasta hoy.</p><div class="sp"></div>'+
+    '<button class="btn block" id="mcEnr">Enrutar primero</button><p class="small muted" style="margin-top:4px">Los documentos pasan al Enrutador como «Pendiente de alistar». Allí asignas vehículos y después creas el alistamiento consolidado o por vehículo.</p><div class="sp"></div><button class="btn ghost block" id="mcX">Cancelar</button>');
+  $("#mcAhora",bg).onclick=function(){ cerrarSheet(); crearSesiones(todas,detalle,omit,err); };
+  $("#mcEnr",bg).onclick=function(){ cerrarSheet(); cargarAlPool(todas,detalle,omit,err); };
+  $("#mcX",bg).onclick=cerrarSheet;
+}
+function docDatosPool(x,co,sid,pool){
+  return {co:co,sid:sid||"",pool:!!pool,t:x.t,cli:x.cli,ciu:x.ciu||"",v:Math.round(x.vd>0?x.vd:(x.v>0?x.v:(x.cv||0))),vt:(x.vd>0||x.v>0)?"":(x.cv>0?"costo":""),fec:x.fec||"",bod:x.bod||"",ped:x.ped||"",nota:x.nota||"",pago:x.pago||"",barr:x.barr||"",dir:x.dir||"",fa:x.fa||"",fb:x.fb||"",l:x.l};
+}
+async function cargarAlPool(todas,detalle,omit,err){
+  NUEVA={creando:true,msg:"Leyendo "+nf(todas.length)+" líneas…",errores:err}; render();
+  try{
+    var defecto=esAdmin()?S.coSel:S.me.co, porCo={}, fuera=0, guardados=0, repetidos=0, cos=[];
+    todas.forEach(function(l){ var c=coDeBodega(l.bod)||defecto; if(!esAdmin()&&c!==S.me.co){ fuera++; return; } (porCo[c]=porCo[c]||[]).push(l); });
+    cos=Object.keys(porCo); if(!cos.length){ NUEVA={errores:err.concat(["Ninguna línea corresponde a tu centro de operación."])}; render(); return; }
+    for(var i=0;i<cos.length;i++){
+      var co=cos[i], cn=(ciudadPorCo(co)||{nombre:co}).nombre; NUEVA.msg="Guardando los documentos de "+cn+"…"; render();
+      var yaE=await DB.list("ops_docs",{filter:{"datos->>co":"eq."+co},all:true,select:"id"}), setE={}; yaE.forEach(function(r){ setE[r.id]=1; });
+      var lineas=porCo[co].filter(function(l){ if(!l.doc) return true; var k=String(l.doc).replace(/\s+/g,""); if(setE[k]){ repetidos++; return false; } return true; });
+      if(!lineas.length) continue;
+      await cargarBase(false,co).catch(function(){}); await registrarCiudades(lineas,co).catch(function(){}); await registrarOfertas(lineas,"listado",co).catch(function(){ return 0; });
+      var N=armarSesion(lineas,co,mismosProductos(lineas)); try{ await registrarPendientes(N.items,co); }catch(e){}
+      var dk=Object.keys(N.dl||{}); for(var j=0;j<dk.length;j+=200) await DB.setMany("ops_docs",dk.slice(j,j+200).map(function(k){ return {id:k,datos:docDatosPool(N.dl[k],co,"",true)}; }));
+      guardados+=dk.length; if(esAdmin()){ S.coSel=co; LS.setRaw("ops_cosel",co); S.matriz={}; }
+    }
+    NUEVA={}; nav.pop();
+    toast(nf(guardados)+" documentos listos para enrutar"+(repetidos?" · "+nf(repetidos)+" líneas de documentos repetidos omitidas":"")+(fuera?" · "+nf(fuera)+" líneas de otras ciudades omitidas":"")+(err.length?" · ARCHIVOS IGNORADOS: "+err.slice(0,3).join(" | "):""),err.length?9000:6000);
+    ER={docs:{},rutas:[],cargando:true,err:"",sel:{},q:"",ciu:"",cor:"",ses:"",est:"",m:{},aux:"",fil:{}}; go("enrut"); cargarEnr();
+  }catch(e){ NUEVA={errores:err.concat(["No se pudieron guardar los documentos: "+(e.message||e)])}; render(); toast("No se pudo guardar: "+(e.message||e),5000); }
+}
+/* ---- tarjeta «Alistamiento» del Enrutador ---- */
+function erAlistHtml(todas){
+  var pend=todas.filter(function(r){ return r.pool; }); if(!pend.length) return "";
+  var sel=erSelIds().filter(function(i){ return (ER.docs[i]||{}).pool; }), rutas=erRutasConPendientes(), ops=usuariosDe(coActual(),"operario");
+  var h='<div class="card gold"><div class="row"><b class="grow">Alistamiento de lo pendiente</b><span class="chip st-nov">'+nf(pend.length)+' documento'+(pend.length>1?'s':'')+' por alistar</span></div>'+
+    '<div class="small muted" style="margin:4px 0">'+nf(pend.filter(function(r){ return !r.rt; }).length)+' sin vehículo · '+nf(pend.filter(function(r){ return r.rt; }).length)+' ya enrutados.</div>'+
+    '<label class="lb" style="margin-top:6px">¿Quiénes alistan hoy?</label>'+selPersonalHtml(ops,PART.sel)+
+    '<p class="small muted">Cada auxiliar alista lo que tiene en su matriz; lo que no tenga dueño se reparte en partes iguales entre los marcados.</p>'+
+    '<div class="row" style="flex-wrap:wrap;gap:6px"><button class="btn gold sm" data-act="eralveh" '+(rutas.length?'':'disabled')+'>Alistar por vehículo ('+rutas.length+' carga'+(rutas.length===1?'':'s')+')</button>'+
+    '<button class="btn sm" data-act="eralsel" '+(sel.length?'':'disabled')+'>Alistar la selección ('+sel.length+')</button>'+
+    '<button class="btn ghost sm" data-act="eralall">Alistar todo lo pendiente ('+pend.length+')</button></div>'+
+    (rutas.length?'<div class="small muted" style="margin-top:6px">Por vehículo: '+rutas.map(function(x){ return esc(x.r.d.placa)+' carga '+esc(x.r.d.carga)+' ('+x.ids.length+')'; }).join(' · ')+'</div>':'')+'</div>';
+  return h;
+}
+function erEnlazarAlist(){ var c=$("#erAlist"); if(!c||!c.querySelector("[data-cnt]")) return; selPersonalBind(c,PART.sel,usuariosDe(coActual(),"operario"),null); }
+function erRutasConPendientes(){
+  return ER.rutas.filter(function(r){ return r.d.estado!=="publicada"; }).map(function(r){ return {r:r,ids:(r.d.docs||[]).filter(function(i){ return (ER.docs[i]||{}).pool; })}; }).filter(function(x){ return x.ids.length; });
+}
+/* ---- crear alistamientos desde documentos pool ---- */
+async function crearAlistamientoDe(grupos){
+  var co=coActual(), creadas=0, docsN=0, tareas=0;
+  await cargarBase(false,co).catch(function(){});
+  for(var g=0;g<grupos.length;g++){
+    var ids=grupos[g].ids.filter(function(i){ return (ER.docs[i]||{}).pool; }); if(!ids.length) continue;
+    var raw=[]; ids.forEach(function(id){ var d=ER.docs[id]||{}; (d.l||[]).forEach(function(a){ raw.push({ref:a[0],desc:a[1],bar:a[2],ue:a[3],cant:a[4],bod:d.bod||"",grupo:"",linea:"",doc:id,t:d.t||"FAC",cli:d.cli||"",ciu:d.ciu||"",p:0,vi:0,ve:0}); }); });
+    if(!raw.length) continue;
+    var N=armarSesion(raw,co,mismosProductos(raw)); N.docs=ids.length;
+    var r=await crearSesionDe(N,[{n:"Enrutador"+(grupos[g].sufijo||""),t:"ENR",l:raw.length}],{existentes:ids,sufijo:grupos[g].sufijo||""});
+    creadas++; docsN+=ids.length; tareas+=r.docs; ids.forEach(function(id){ if(ER.docs[id]){ ER.docs[id].pool=false; ER.docs[id].sid=r.sid; } });
+  }
+  return {sesiones:creadas,docs:docsN,tareas:tareas};
+}
+async function erEjecutarAlistamiento(grupos,que){
+  if(!grupos.length){ toast("No hay documentos pendientes para alistar"); return; }
+  var ops=usuariosDe(coActual(),"operario");
+  if(!ops.some(function(u){ return PART.sel[u.id]; })&&!confirm("No elegiste a nadie en «¿Quiénes alistan hoy?». Lo que la matriz no asigne quedará sin asignar y lo podrá tomar cualquier auxiliar.\n\n¿Crear el alistamiento así?")) return;
+  var n=grupos.reduce(function(a,g){ return a+g.ids.length; },0);
+  if(!confirm("Se crearán "+grupos.length+" alistamiento"+(grupos.length>1?"s":"")+" ("+que+") con "+n+" documentos. ¿Continuar?")) return;
+  try{ toast("Creando alistamiento…",9000); var r=await crearAlistamientoDe(grupos); await cargarEnr();
+    toast(r.sesiones+" alistamiento"+(r.sesiones===1?"":"s")+" creado"+(r.sesiones===1?"":"s")+" con "+r.docs+" documentos · "+r.tareas+" tarea"+(r.tareas===1?"":"s")+" para los auxiliares",6000); render(); }
+  catch(e){ toast("No se pudo crear el alistamiento: "+(e.message||e),6000); }
+}
+ACT.eralall=function(){ var ids=erFilas().filter(function(r){ return r.pool; }).map(function(r){ return r.id; }); erEjecutarAlistamiento([{ids:ids,sufijo:" · consolidado"}],"consolidado"); };
+ACT.eralsel=function(){ var ids=erSelIds().filter(function(i){ return (ER.docs[i]||{}).pool; }); erEjecutarAlistamiento([{ids:ids,sufijo:" · selección"}],"con la selección"); };
+ACT.eralveh=function(){ var gs=erRutasConPendientes().map(function(x){ return {ids:x.ids,sufijo:" · "+x.r.d.placa+" carga "+x.r.d.carga}; }); erEjecutarAlistamiento(gs,"uno por vehículo y carga"); };
+/* ---- guía para las planillas de SIESA: placa, carga y número de documento ---- */
+ACT.erguiasiesa=function(){
+  var filas=erFilas().filter(function(r){ return r.rt; }).sort(function(a,b){ return String(a.rt.d.placa).localeCompare(String(b.rt.d.placa))||((+a.rt.d.carga)-(+b.rt.d.carga))||String(a.id).localeCompare(String(b.id),undefined,{numeric:true}); });
+  if(!filas.length){ toast("Todavía no hay documentos asignados a un vehículo"); return; }
+  descargarXlsx("Guia_SIESA_"+coActual()+"_"+hoy()+".xlsx","Guía SIESA",[["Placa","Carga","Nro documento"]].concat(filas.map(function(r){ return [r.rt.d.placa,r.rt.d.carga,r.id]; })));
+};
+
 /* ===== 70_admin_panel.js ===== */
 /* ---------- Administracion: mismo estilo que la matriz (panel de acciones a la izquierda, lista a la derecha) y todo se puede eliminar: uno por uno o los de la lista de una vez ---------- */
 function layoutAdmin(cab,side,main){
@@ -4613,7 +4737,7 @@ VIEWS.maestro=function(){
     (sinCero?'<div class="hint warn" style="margin-top:10px"><b>'+nf(sinCero)+' códigos sin ceros a la izquierda</b> (11204 en vez de 011204).<div class="sp"></div><button class="btn sm" data-act="maecorregir">Corregir códigos</button></div>':'')+
     '<label class="lb">Mostrar</label><div class="seg vseg">'+fl.map(function(f){ return '<span class="chip btn2 '+(MA.f===f[0]?"sel":"")+'" data-act="mafiltro" data-f="'+f[0]+'">'+f[1]+'</span>'; }).join("")+'</div>'+
     '<label class="lb">Buscar</label><input type="search" id="maq" placeholder="Referencia, descripción, barras, grupo o línea" value="'+esc(MA.q)+'">'+
-    '<div class="sp"></div><details class="card gold"><summary><b>Carga masiva (Excel) · opcional</b></summary><p class="small muted">Para cambios grandes. Para ajustes puntuales edita directamente en la tabla. Columnas: Referencia, Descripción, Código de barras, Factor U.M., GRUPO SHOPPER, LINEA PROVEEDOR, 001-PESO INDIVIDUAL y dimensiones. Completa lo que falte sin borrar lo existente.</p><button class="btn block" data-act="maecargar">Cargar maestro</button><div class="sp"></div><button class="btn ghost sm" data-act="plantilla" data-t="maestro">Descargar plantilla</button></details>'+
+    '<div class="sp"></div><div class="card"><b>Sin código de barras</b><p class="small muted">Los productos con estos prefijos no llevan código de barras y no cuentan como pendientes. Sepáralos con coma.</p><input id="maePref" value="'+esc(MAE_PREF.join(", "))+'" style="width:100%"><div class="sp"></div><button class="btn sm" data-act="maepref">Guardar prefijos</button><div class="sp"></div><button class="btn ghost sm block" data-act="maesinbarras">Marcar la lista como «no lleva código de barras»</button></div>'+'<div class="sp"></div><details class="card gold"><summary><b>Carga masiva (Excel) · opcional</b></summary><p class="small muted">Para cambios grandes. Para ajustes puntuales edita directamente en la tabla. Columnas: Referencia, Descripción, Código de barras, Factor U.M., GRUPO SHOPPER, LINEA PROVEEDOR, 001-PESO INDIVIDUAL y dimensiones. Completa lo que falte sin borrar lo existente.</p><button class="btn block" data-act="maecargar">Cargar maestro</button><div class="sp"></div><button class="btn ghost sm" data-act="plantilla" data-t="maestro">Descargar plantilla</button></details>'+
     '<div class="sp"></div><button class="btn ghost block" data-act="maerefrescar">Actualizar desde la nube</button>';
   var main='<p class="small muted">'+nf(lista.length)+' productos'+(lista.length>MAN?' (se muestran '+MAN+')':'')+' · Edita directo en la tabla: se guarda al salir de la celda o con Enter (que baja a la siguiente fila) y vale para las 5 ciudades.</p>'+
     (lista.length?mcTablaHtml(lista.slice(0,MAN)):'<div class="empty">No hay productos con este filtro.</div>')+
@@ -4768,34 +4892,37 @@ ACT.usborrar=async function(){
    no se pisan entre sí. El maestro es compartido por las 5 ciudades: el cambio vale para todas.
    Cada cambio deja registro (campo, valor anterior, valor nuevo, quién, cuándo) en d.hist (últimos 20) y en actualizadoPor/En. */
 var MC_COLS=[
-  {k:"d", t:"Descripción",     tipo:"txt", w:260},
+  {k:"d", t:"Descripción",     tipo:"txt", w:260, ro:1},
   {k:"b", t:"Código de barras",tipo:"bar", w:140},
+  {k:"sinBarras",t:"Sin barras",tipo:"chk", w:70},
   {k:"u", t:"U.M. (und/caja)", tipo:"int", w:80},
-  {k:"g", t:"Grupo shopper",   tipo:"txt", w:150, lista:"mcGr"},
-  {k:"l", t:"Línea proveedor", tipo:"txt", w:150, lista:"mcLi"},
-  {k:"mc",t:"Marca",           tipo:"txt", w:170},
+  {k:"g", t:"Grupo shopper",   tipo:"txt", w:150, lista:"mcGr", ro:1},
+  {k:"l", t:"Línea proveedor", tipo:"txt", w:150, lista:"mcLi", ro:1},
+  {k:"mc",t:"Marca",           tipo:"txt", w:170, ro:1},
   {k:"p", t:"Peso ind. (kg)",  tipo:"num", w:90},
   {k:"vi",t:"Vol. individual", tipo:"num", w:100},
   {k:"ve",t:"Vol. embalaje",   tipo:"num", w:100}
 ];
-function mcFalta(d,c){
+function mcFalta(d,c,k){
   d=d||{};
-  if(c==="d") return !d.d; if(c==="b") return !d.b;
+  if(c==="d") return !d.d; if(c==="b") return !d.b&&!maeSinBarras(k,d);
   if(c==="g") return !d.g||/^SIN /i.test(d.g); if(c==="l") return !d.l||/^SIN /i.test(d.l);
   if(c==="p") return !(d.p>0);
   if(c==="vi"||c==="ve") return !(d.vi>0||d.ve>0);
   return false;
 }
-function mcEstadoHtml(d){
-  var f=faltasMae(d);
+function mcEstadoHtml(d,k){
+  var f=faltasMae(d,k);
   return (f.length?'<span class="chip st-nov">Falta: '+esc(f.slice(0,3).join(", "))+(f.length>3?"…":"")+'</span>':'<span class="chip st-ok">Completo</span>')+(d.empaqueNuevo?'<span class="chip st-nov" title="El último listado trae otro empaque">Empaque → '+esc(d.empaqueNuevo)+'</span>':'')+(d.medNueva?'<span class="chip st-nov" title="La última carga trae otras medidas">Medidas distintas</span>':'');
 }
 function mcFilaHtml(k){
   var d=S.mae[k]||{};
   return '<tr data-k="'+esc(k)+'"><td class="mt-ref mono">'+esc(k)+'</td>'+MC_COLS.map(function(c){
     var v=d[c.k]; if(v==null||(v===0&&c.tipo!=="int")) v="";
-    return '<td style="min-width:'+c.w+'px"><input class="mc'+(mcFalta(d,c.k)?' falta':'')+'" data-k="'+esc(k)+'" data-c="'+c.k+'" value="'+esc(v)+'"'+(c.lista?' list="'+c.lista+'"':'')+(c.tipo==="bar"||c.tipo==="int"?' inputmode="numeric"':c.tipo==="num"?' inputmode="decimal"':'')+' autocomplete="off"></td>';
-  }).join("")+'<td class="mt-est">'+mcEstadoHtml(d)+'</td><td><button class="btn ghost sm" data-act="maeabrir" data-k="'+esc(k)+'" title="Empaque, historial y eliminar">⋯</button></td></tr>';
+    if(c.tipo==="chk") return '<td style="text-align:center"><input type="checkbox" class="mck" data-k="'+esc(k)+'" data-c="sinBarras" title="Este producto no lleva código de barras"'+(d.sinBarras?' checked':'')+'></td>';
+    if(c.ro) return '<td style="min-width:'+c.w+'px;max-width:'+c.w+'px;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'+(mcFalta(d,c.k,k)?';background:#fdecea':'')+'" title="'+esc(v)+'">'+esc(v===""?"—":v)+'</td>';
+    return '<td style="min-width:'+c.w+'px"><input class="mc'+(mcFalta(d,c.k,k)?' falta':'')+'" data-k="'+esc(k)+'" data-c="'+c.k+'" value="'+esc(v)+'"'+(c.lista?' list="'+c.lista+'"':'')+(c.tipo==="bar"||c.tipo==="int"?' inputmode="numeric"':c.tipo==="num"?' inputmode="decimal"':'')+' autocomplete="off"></td>';
+  }).join("")+'<td class="mt-est">'+mcEstadoHtml(d,k)+'</td><td><button class="btn ghost sm" data-act="maeabrir" data-k="'+esc(k)+'" title="Empaque, historial y eliminar">⋯</button></td></tr>';
 }
 function mcTablaHtml(ks){
   var gr={}, li={}; Object.keys(S.mae).forEach(function(k){ var d=S.mae[k]; if(d.g&&!/^SIN /i.test(d.g)) gr[d.g]=1; if(d.l&&!/^SIN /i.test(d.l)) li[d.l]=1; });
@@ -4803,7 +4930,7 @@ function mcTablaHtml(ks){
   return '<div class="mt-scroll"><table class="mt"><thead><tr><th class="mt-ref">Referencia</th>'+MC_COLS.map(function(c){ return '<th>'+c.t+'</th>'; }).join("")+'<th>Estado</th><th></th></tr></thead><tbody>'+ks.map(mcFilaHtml).join("")+'</tbody></table></div>'+dl("mcGr",gr)+dl("mcLi",li);
 }
 function mcKpis(){
-  var ks=Object.keys(S.mae), inc=ks.filter(function(k){ return faltasMae(S.mae[k]).length; }).length;
+  var ks=Object.keys(S.mae), inc=ks.filter(function(k){ return faltasMae(S.mae[k],k).length; }).length;
   var a=$("#mkTot"), b=$("#mkInc"), c=$("#mkCom"); if(a) a.textContent=nf(ks.length); if(b) b.textContent=nf(inc); if(c) c.textContent=nf(ks.length-inc);
 }
 var MC_Q=Promise.resolve();
@@ -4820,7 +4947,7 @@ function mcValidar(col,raw){
 }
 async function mcGuardar(inp){
   var k=inp.getAttribute("data-k"), c=inp.getAttribute("data-c"), d=S.mae[k], col=MC_COLS.filter(function(x){ return x.k===c; })[0];
-  if(!d||!col) return;
+  if(!d||!col||col.ro) return;
   var r=mcValidar(col,inp.value), prev=d[c];
   var volver=function(){ inp.value=mcNz(prev); };
   if(r.err){ inp.classList.add("err"); toast(r.err,3500); setTimeout(function(){ inp.classList.remove("err"); volver(); },900); return; }
@@ -4837,8 +4964,8 @@ async function mcGuardar(inp){
     S.mae[k]=Object.assign({},S.mae[k],cambios); try{ LS.set("ops_mae",S.mae); }catch(e){}
     inp.value=mcNz(r.v); inp.classList.remove("falta","err"); inp.classList.add("ok"); setTimeout(function(){ inp.classList.remove("ok"); },1100);
     var tr=inp.closest("tr"); if(tr){
-      MC_COLS.forEach(function(cc){ var i2=tr.querySelector('input[data-c="'+cc.k+'"]'); if(i2) i2.classList.toggle("falta",mcFalta(S.mae[k],cc.k)); });
-      var est=tr.querySelector(".mt-est"); if(est) est.innerHTML=mcEstadoHtml(S.mae[k]);
+      MC_COLS.forEach(function(cc){ var i2=tr.querySelector('input[data-c="'+cc.k+'"]'); if(i2) i2.classList.toggle("falta",mcFalta(S.mae[k],cc.k,k)); });
+      var est=tr.querySelector(".mt-est"); if(est) est.innerHTML=mcEstadoHtml(S.mae[k],k);
     }
     mcKpis();
   }catch(e){ volver(); inp.classList.add("err"); setTimeout(function(){ inp.classList.remove("err"); },1200); toast("No se pudo guardar: "+(e.message||e),4500); }
@@ -4875,6 +5002,31 @@ function mpMedBind(bg,k,d){
   ok.onclick=function(){ cerrar(true); }; no.onclick=function(){ cerrar(false); };
 }
 
+/* ---- «No lleva código de barras»: casilla por producto, prefijos editables y marcado masivo ---- */
+document.addEventListener("change",function(e){
+  var t=e.target; if(!t||!t.classList||!t.classList.contains("mck")) return;
+  if(!esAdmin()){ toast("Solo el administrador edita el maestro"); t.checked=!t.checked; return; }
+  var k=t.getAttribute("data-k"), v=t.checked;
+  MC_Q=MC_Q.then(async function(){
+    var d=S.mae[k]; if(!d) return;
+    var c={sinBarras:v,actualizadoEn:ahora(),actualizadoPor:S.me.id,hist:(d.hist||[]).concat([{c:"sinBarras",de:!!d.sinBarras,a:v,por:S.me.id,en:ahora()}]).slice(-20)};
+    try{ await DB.patch("maestro",k,c); S.mae[k]=Object.assign({},d,c); try{ LS.set("ops_mae",S.mae); }catch(x){}
+      var tr=t.closest("tr"); if(tr){ var est=tr.querySelector(".mt-est"); if(est) est.innerHTML=mcEstadoHtml(S.mae[k],k); var ib=tr.querySelector('input[data-c="b"]'); if(ib) ib.classList.toggle("falta",mcFalta(S.mae[k],"b",k)); } mcKpis(); }
+    catch(err){ t.checked=!v; toast("No se pudo guardar: "+(err.message||err),4500); }
+  }).catch(function(){});
+});
+ACT.maepref=async function(){
+  var el=$("#maePref"); if(!el) return; var ps=String(el.value||"").split(/[,;\s]+/).map(function(x){ return x.trim().toUpperCase(); }).filter(Boolean);
+  try{ await DB.set("config","maestro",{prefijos:ps,actualizadoEn:ahora(),actualizadoPor:S.me.id}); MAE_PREF=ps; toast("Prefijos guardados: "+ps.join(", ")); render(); }catch(e){ toast("No se pudo guardar: "+(e.message||e),4500); }
+};
+ACT.maesinbarras=async function(){
+  var ls=maeFiltrados().filter(function(k){ var d=S.mae[k]; return !d.b&&!d.sinBarras&&!maeSinBarras(k,d); });
+  if(!ls.length){ toast("En la lista no hay productos sin código de barras por marcar"); return; }
+  if(!confirm("Se marcarán "+nf(ls.length)+" productos como «no lleva código de barras» y dejarán de salir como pendientes. Se puede revertir producto por producto. ¿Continuar?")) return;
+  try{ toast("Guardando…",8000); for(var i=0;i<ls.length;i+=20) await Promise.all(ls.slice(i,i+20).map(function(k){ return DB.patch("maestro",k,{sinBarras:true,actualizadoEn:ahora(),actualizadoPor:S.me.id}); }));
+    ls.forEach(function(k){ S.mae[k]=Object.assign({},S.mae[k],{sinBarras:true}); }); try{ LS.set("ops_mae",S.mae); }catch(x){} toast(nf(ls.length)+" productos marcados"); render(); }
+  catch(e){ toast("No se pudo guardar: "+(e.message||e),5000); }
+};
 /* ===== 70c_matriz_tabla.js ===== */
 /* ====================== MATRIZ DE ASIGNACIÓN COMO TABLA EDITABLE ======================
    Una fila por referencia: auxiliar, pasillo, nivel (0 = piso), posición y orden de recorrido, editables en la misma tabla.
