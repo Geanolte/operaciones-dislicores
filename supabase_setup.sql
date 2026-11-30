@@ -1,64 +1,59 @@
--- Operaciones Dislicores · tablas de PRUEBA para listas y resultados compartidos entre celulares
--- Ejecutar UNA VEZ en Supabase → SQL Editor (mismo proyecto de Semáforos).
--- IMPORTANTE: reglas abiertas para pruebas. Usar SOLO datos ficticios hasta tener inicio de sesión real.
+-- Operaciones Dislicores · REFERENCIA del estado de seguridad aplicado en Supabase (proyecto de Semáforos).
+-- No es un instalador: describe lo que ya está aplicado. Los nombres de tablas y columnas se infieren del uso de la app.
+-- ESTADO: la base aún NO exige ingreso real (el visitante anónimo lee y edita). Ver README, sección Seguridad.
 
--- 1) Listas de trabajo que publica el supervisor (una por operario o por vehículo)
-create table if not exists public.ops_listas (
-  id          text primary key,              -- "<sesión>|<operario o placa>"
-  tipo        text not null,                 -- 'alist' (alistamiento) o 'desp' (despacho)
-  sid         text not null,                 -- código de la sesión o planilla
-  nom         text not null,                 -- operario o placa
-  titulo      text,
-  fecha       date not null default current_date,
-  items       jsonb not null default '[]',   -- [[ref, descripción, barras, empaque, total, grupo, línea], ...]
-  actualizado timestamptz not null default now()
+-- Tabla única de documentos: una fila por documento, agrupada por "coleccion" (maestro, matrices/<C.O.>/lineas, ofertas, ops_tareas, ...).
+-- create table if not exists public.documentos (coleccion text not null, id text not null, datos jsonb not null default '{}'::jsonb, actualizado timestamptz not null default now(), primary key (coleccion, id));
+alter table public.documentos enable row level security;
+
+-- Políticas para el visitante anónimo (la app usa la clave publicable).
+-- leer / insertar / actualizar: abiertas por ahora.
+-- borrar: cerrado para la BASE (maestro, ofertas, ofertas_cat, poblaciones, usuarios, vehiculos, config y matrices/*); abierto para lo operativo.
+-- alter policy prueba_leer       on public.documentos using (true);
+-- alter policy prueba_insertar   on public.documentos with check (true);
+-- alter policy prueba_actualizar on public.documentos using (true) with check (true);
+alter policy prueba_borrar on public.documentos using (
+  coleccion not in ('maestro','ofertas','ofertas_cat','poblaciones','usuarios','vehiculos','config')
+  and coleccion not like 'matrices/%'
 );
 
--- 2) Avance que envía cada operario, línea por línea
-create table if not exists public.ops_res (
-  id    text primary key,                    -- igual al id de la lista
-  tipo  text not null,
-  sid   text not null,
-  nom   text not null,
-  e     jsonb not null default '[]',         -- [[ref, estado, cantidad hecha, escaneado], ...]
-  ts    timestamptz not null default now()
+-- Claves de usuario: tabla cifrada, sin políticas (no accesible por la API). Solo se usa a través de funciones SECURITY DEFINER.
+-- credenciales (usuario text primary key, hash text, es_super boolean)
+-- Bloqueo de intentos: 5 fallos seguidos bloquean 15 minutos a ese usuario; tabla sin políticas (no accesible por la API).
+create table if not exists public.intentos_clave (
+  usuario text primary key,
+  fallos integer not null default 0,
+  ultimo timestamptz not null default now(),
+  bloqueado_hasta timestamptz
 );
+alter table public.intentos_clave enable row level security;
 
-create index if not exists ops_listas_fecha_idx on public.ops_listas (fecha desc);
-create index if not exists ops_listas_sid_idx   on public.ops_listas (sid);
-create index if not exists ops_res_sid_idx      on public.ops_res (sid);
+create or replace function public.verificar_clave(p_usuario text, p_clave text) returns boolean
+language plpgsql security definer set search_path to 'public','extensions' as $fn$
+declare u text := lower(p_usuario); ok boolean; b timestamptz;
+begin
+  if u is null then return false; end if;
+  select bloqueado_hasta into b from public.intentos_clave where usuario = u;
+  if b is not null and b > now() then return false; end if;
+  ok := exists(select 1 from public.credenciales where usuario = u and hash = crypt(p_clave, hash));
+  if ok then delete from public.intentos_clave where usuario = u; return true; end if;
+  insert into public.intentos_clave(usuario, fallos, ultimo) values (u, 1, now())
+    on conflict (usuario) do update set
+      fallos = case when public.intentos_clave.ultimo < now() - interval '15 minutes' then 1 else public.intentos_clave.fallos + 1 end,
+      ultimo = now();
+  update public.intentos_clave set bloqueado_hasta = case when fallos >= 5 then now() + interval '15 minutes' else null end where usuario = u;
+  return false;
+end $fn$;
 
--- 3) Seguridad por filas: activada, con políticas abiertas SOLO PARA PRUEBAS (prefijo "prueba_")
-alter table public.ops_listas enable row level security;
-alter table public.ops_res    enable row level security;
+create or replace function public.restablecer_clave(p_super text, p_clave text, p_objetivo text) returns boolean
+language plpgsql security definer set search_path to 'public','extensions' as $fn$
+begin
+  if not public.verificar_clave(p_super, p_clave) then return false; end if;
+  if not exists(select 1 from public.credenciales where usuario = lower(p_super) and es_super) then return false; end if;
+  if exists(select 1 from public.credenciales where usuario = lower(p_objetivo) and es_super) then return false; end if;
+  delete from public.credenciales where usuario = lower(p_objetivo);
+  return true;
+end $fn$;
 
-drop policy if exists prueba_listas_leer   on public.ops_listas;
-drop policy if exists prueba_listas_crear  on public.ops_listas;
-drop policy if exists prueba_listas_editar on public.ops_listas;
-drop policy if exists prueba_listas_borrar on public.ops_listas;
-create policy prueba_listas_leer   on public.ops_listas for select to anon using (true);
-create policy prueba_listas_crear  on public.ops_listas for insert to anon with check (true);
-create policy prueba_listas_editar on public.ops_listas for update to anon using (true) with check (true);
-create policy prueba_listas_borrar on public.ops_listas for delete to anon using (true);
-
-drop policy if exists prueba_res_leer   on public.ops_res;
-drop policy if exists prueba_res_crear  on public.ops_res;
-drop policy if exists prueba_res_editar on public.ops_res;
-drop policy if exists prueba_res_borrar on public.ops_res;
-create policy prueba_res_leer   on public.ops_res for select to anon using (true);
-create policy prueba_res_crear  on public.ops_res for insert to anon with check (true);
-create policy prueba_res_editar on public.ops_res for update to anon using (true) with check (true);
-create policy prueba_res_borrar on public.ops_res for delete to anon using (true);
-
-grant select, insert, update, delete on public.ops_listas, public.ops_res to anon;
-
--- 4) Limpieza opcional de pruebas viejas (se ejecuta a mano desde el SQL Editor: select public.ops_limpiar(7);)
-create or replace function public.ops_limpiar(dias int default 7)
-returns void language sql security definer set search_path = public as $$
-  delete from public.ops_listas where actualizado < now() - make_interval(days => dias);
-  delete from public.ops_res    where ts          < now() - make_interval(days => dias);
-$$;
-revoke all on function public.ops_limpiar(int) from public, anon, authenticated;
-
--- Para cerrar las pruebas más adelante: borrar las políticas "prueba_*" y crear políticas por rol
--- cuando exista inicio de sesión real (Microsoft 365).
+-- Para desbloquear a un usuario antes de los 15 minutos (como administrador, en el editor SQL):
+--   delete from public.intentos_clave where usuario = '<id del usuario en minúsculas>';
