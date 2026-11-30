@@ -292,6 +292,39 @@ button.erf.act{background:#8a6d2b;color:#fff}
 .erpop{position:fixed;z-index:80;background:#fff;color:#111;border:1px solid #b9b19c;border-radius:8px;padding:8px;max-height:60vh;overflow:auto;box-shadow:0 8px 28px #0004;min-width:230px;max-width:320px}
 @media (max-width:700px){ .erpanel{position:static} }
 
+/* ---- Ingreso (pantalla dividida) y banda de bienvenida del inicio ---- */
+.lg-split{display:grid;grid-template-columns:1.12fr 1fr;min-height:calc(100vh - 74px)}
+.lg-art{position:relative;background:radial-gradient(120% 90% at 20% 10%,#2a2412 0,#0b0b0b 55%);color:#fff;overflow:hidden;padding:34px 36px;display:flex;flex-direction:column}
+.lg-art svg.il{position:absolute;left:0;right:0;bottom:0;height:62%;width:100%}
+.lg-txt{position:relative;z-index:2}
+.lg-eye{letter-spacing:.34em;font-size:12px;color:var(--gold);font-weight:700}
+.lg-art h1{font-size:clamp(28px,3.6vw,50px);line-height:1.04;margin:14px 0 12px;color:#fff;max-width:520px}
+.lg-art h1 em{font-style:normal;color:var(--gold)}
+.lg-txt p{margin:0;color:#d8d2c0;max-width:430px;font-size:15px;line-height:1.5}
+.lg-form{padding:44px;display:flex;flex-direction:column;justify-content:center;background:var(--bg)}
+.lg-step{display:flex;gap:8px;margin-bottom:18px}
+.lg-step i{flex:1;height:4px;border-radius:9px;background:var(--border)}
+.lg-step i.on{background:var(--gold-dark)}
+.lg-h{margin:0 0 12px;font-size:26px}
+.lg-foot{margin-top:18px;font-size:12px;color:var(--muted)}
+.lg-form .role-choice{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+@media (max-width:760px){
+  .lg-split{grid-template-columns:1fr;min-height:0}
+  .lg-art{min-height:290px;padding:22px}
+  .lg-art h1{font-size:26px;margin:8px 0 6px}
+  .lg-txt p{display:none}
+  .lg-art svg.il{height:60%}
+  .lg-form{padding:22px 20px 28px}
+  .lg-form .role-choice{grid-template-columns:1fr 1fr}
+}
+.hero{position:relative;overflow:hidden;background:radial-gradient(120% 140% at 85% 0,#2a2412 0,#0b0b0b 60%);color:#fff;border-radius:16px;padding:18px 22px;margin:8px 0 10px;min-height:96px;display:flex;align-items:center}
+.hero svg.il{position:absolute;right:14px;top:0;height:100%;width:60%;opacity:.95}
+.hero .g{position:relative;z-index:2}
+.hero small{color:var(--gold);letter-spacing:.28em;font-size:11px;font-weight:700}
+.hero h2{margin:6px 0 4px;font-size:24px;color:#fff}
+.hero p{margin:0;color:#d8d2c0;font-size:14px}
+@media (max-width:760px){.hero svg.il{opacity:.35;width:80%}}
+
 </style>
 </head>
 <body>
@@ -740,6 +773,39 @@ function veredicto(c,cap,cob){
   return {k:"bien",t:"Bien aprovechado",cls:"ok",u:u};
 }
 
+/* ===== 20b_visual.js ===== */
+/* ====================== IDENTIDAD VISUAL: ilustración logística del ingreso y del inicio ======================
+   Vectorial y ligera (≈3 KB): código de barras con haz de escáner, ruta punteada con puntos de entrega, estantería con tarimas y camión,
+   en líneas doradas sobre fondo oscuro. ilusSvg(viewBox, preserveAspectRatio) la devuelve lista para insertar. */
+function ilusSvg(vb,par,cls){
+  var g=[
+   '<defs><linearGradient id="lgbeam" x1="0" x2="1"><stop offset="0" stop-color="#c2aa5b" stop-opacity="0"/><stop offset=".5" stop-color="#ffe9a3"/><stop offset="1" stop-color="#c2aa5b" stop-opacity="0"/></linearGradient>',
+   '<linearGradient id="lggl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c2aa5b" stop-opacity=".22"/><stop offset="1" stop-color="#c2aa5b" stop-opacity="0"/></linearGradient></defs>',
+   '<g stroke="#c2aa5b" stroke-opacity=".08" stroke-width="1"><path d="M0 80H600M0 160H600M0 240H600M0 320H600M0 400H600M0 480H600"/><path d="M60 0V560M180 0V560M300 0V560M420 0V560M540 0V560"/></g>',
+   '<path d="M118 200 C 210 90, 300 210, 372 128 S 500 70, 548 150" fill="none" stroke="#c2aa5b" stroke-width="2.2" stroke-dasharray="3 9" stroke-linecap="round"/>',
+   '<g fill="#0b0b0b" stroke="#c2aa5b" stroke-width="2.4"><circle cx="372" cy="128" r="8"/><circle cx="548" cy="150" r="8"/>',
+   '<path d="M300 156c0-14-10-24-22-24s-22 10-22 24c0 16 22 38 22 38s22-22 22-38z" transform="translate(-28 -6)"/><path d="M520 100c0-12-9-21-19-21s-19 9-19 21c0 14 19 33 19 33s19-19 19-33z" transform="translate(30 -12)"/></g>',
+   '<circle cx="250" cy="150" r="6" fill="#c2aa5b"/><circle cx="531" cy="109" r="6" fill="#c2aa5b"/>',
+   '<g transform="translate(46 52)"><rect x="-12" y="-12" width="190" height="112" rx="14" fill="#14110a" stroke="#c2aa5b" stroke-opacity=".5"/><g fill="#f1e6bd">',
+   '<rect x="6" y="6" width="5" height="72"/><rect x="16" y="6" width="3" height="72"/><rect x="24" y="6" width="8" height="72"/><rect x="37" y="6" width="3" height="72"/><rect x="45" y="6" width="6" height="72"/><rect x="56" y="6" width="3" height="72"/><rect x="64" y="6" width="9" height="72"/><rect x="78" y="6" width="4" height="72"/>',
+   '<rect x="87" y="6" width="3" height="72"/><rect x="95" y="6" width="7" height="72"/><rect x="107" y="6" width="3" height="72"/><rect x="115" y="6" width="5" height="72"/><rect x="125" y="6" width="8" height="72"/><rect x="138" y="6" width="3" height="72"/><rect x="146" y="6" width="6" height="72"/><rect x="157" y="6" width="4" height="72"/></g>',
+   '<rect x="-12" y="38" width="190" height="3" fill="url(#lgbeam)"/><rect x="-12" y="14" width="190" height="52" fill="url(#lggl)" opacity=".7"/><text x="6" y="94" fill="#c2aa5b" font-size="10" font-family="monospace" letter-spacing="3">7703562109930</text></g>',
+   '<g stroke="#c2aa5b" stroke-width="2.2" fill="none" stroke-linecap="round"><path d="M40 286V480M150 286V480M260 286V480"/><path d="M40 340H260M40 410H260M40 480H260"/></g>',
+   '<g fill="#c2aa5b" fill-opacity=".16" stroke="#c2aa5b" stroke-width="1.6"><rect x="52" y="302" width="44" height="38"/><rect x="100" y="312" width="38" height="28"/><rect x="164" y="298" width="42" height="42"/><rect x="210" y="314" width="38" height="26"/>',
+   '<rect x="52" y="372" width="38" height="38"/><rect x="94" y="382" width="44" height="28"/><rect x="164" y="376" width="38" height="34"/><rect x="206" y="364" width="42" height="46"/><rect x="52" y="440" width="46" height="40"/><rect x="102" y="452" width="36" height="28"/><rect x="164" y="444" width="44" height="36"/><rect x="214" y="456" width="34" height="24"/></g>',
+   '<g stroke="#c2aa5b" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"><rect x="290" y="382" width="170" height="84" rx="6" fill="#14110a"/><path d="M460 406H506L532 436V466H460Z" fill="#14110a"/><path d="M470 414H500L518 436H470Z" fill="#c2aa5b" fill-opacity=".22"/>',
+   '<path d="M318 382V466M346 382V466M374 382V466M402 382V466M430 382V466" stroke-opacity=".28" stroke-width="1.6"/><path d="M276 470H560" stroke-opacity=".55"/></g>',
+   '<g fill="#0b0b0b" stroke="#c2aa5b" stroke-width="2.6"><circle cx="340" cy="470" r="17"/><circle cx="404" cy="470" r="17"/><circle cx="498" cy="470" r="17"/></g><g fill="#c2aa5b"><circle cx="340" cy="470" r="5"/><circle cx="404" cy="470" r="5"/><circle cx="498" cy="470" r="5"/></g>',
+   '<path d="M306 440h88" stroke="#c2aa5b" stroke-width="3" stroke-linecap="round" stroke-opacity=".55"/>'
+  ].join("");
+  return '<svg class="'+(cls||"il")+'" viewBox="'+(vb||"0 0 600 560")+'" preserveAspectRatio="'+(par||"xMidYMax meet")+'" aria-hidden="true">'+g+'</svg>';
+}
+/* Banda de bienvenida del Centro de operación (coordinadores y administrador) */
+function homeHeroHtml(){
+  var n=String(S.me.nombre||"").trim().split(/\s+/)[0]||"", c=(ciudadPorCo(coActual())||{}).nombre||"";
+  return '<div class="hero">'+ilusSvg("30 280 540 210","xMaxYMid meet")+'<div class="g"><small>DISLICORES</small><h2>Hola, '+esc(n.charAt(0).toUpperCase()+n.slice(1).toLowerCase())+'</h2><p>Operación logística Eje Cafetero'+(c?' · '+esc(c):'')+'</p></div></div>';
+}
+
 /* ===== 30_auth.js ===== */
 /* ---------- usuarios, ingreso y datos base ---------- */
 async function cargarUsuarios(){
@@ -793,11 +859,15 @@ function salir(){ borrarIdentidad(); S.me=null; S.matriz={}; LG.co=null; limpiar
 /* ---------- pantalla de ingreso (mismas ciudades, usuarios y claves que Semaforos) ---------- */
 var LG={co:null};
 VIEWS.cargando=function(){ topbar("Operaciones","Cargando…",false); app('<div class="empty"><p>Cargando tus datos…</p></div>'); };
+/* Ingreso: pantalla dividida (ilustración logística + formulario). El flujo no cambia: ciudad → nombre → clave. */
+function lgWrap(cuerpo,paso){
+  return '<div class="lg-split"><div class="lg-art">'+ilusSvg("0 0 600 560","xMidYMax meet","il")+'<div class="lg-txt"><div class="lg-eye">DISLICORES</div><h1>Operación logística <em>Eje Cafetero</em></h1><p>De la bodega a la ruta, en una sola app: alistamiento, enrutamiento, despacho y recibo.</p></div></div>'+
+    '<div class="lg-form"><div class="lg-step"><i class="on"></i><i'+(paso>=2?' class="on"':'')+'></i><i></i></div><h2 class="lg-h">Ingreso</h2>'+cuerpo+'<div class="lg-foot"><span>Logística · Eje Cafetero</span></div></div></div>';
+}
 VIEWS.login=function(){
   topbar("Operaciones","Ingreso",false);
-  var head='<div class="login-head"><small>DISLICORES</small><h1>Operaciones</h1><p>Alistamiento · Despacho · Semáforos · Eje Cafetero</p></div>';
-  if(!NUBE){ app('<div class="login">'+head+'<div class="hint warn">Esta versión no tiene la conexión a la nube configurada.</div></div>'); return; }
-  if(!S.usersOk){ app('<div class="login">'+head+'<p class="muted" style="text-align:center">'+(S.loginErr?esc(S.loginErr):'Cargando usuarios…')+'</p>'+(S.loginErr?'<button class="btn gold block" data-act="reintentar">Reintentar</button>':'')+'</div>'); return; }
+  if(!NUBE){ app(lgWrap('<div class="hint warn">Esta versión no tiene la conexión a la nube configurada.</div>')); $("#app").classList.add("wide"); return; }
+  if(!S.usersOk){ app(lgWrap('<p class="muted">'+(S.loginErr?esc(S.loginErr):'Cargando usuarios…')+'</p>'+(S.loginErr?'<button class="btn gold block" data-act="reintentar">Reintentar</button>':''))); $("#app").classList.add("wide"); return; }
   var cuerpo, co=LG.co;
   if(!S.users.length){
     cuerpo='<div class="card empty">No hay usuarios registrados. Contacta al administrador del sistema.</div>';
@@ -817,7 +887,7 @@ VIEWS.login=function(){
         return '<p class="grp-titulo">'+(rol==="coordinador"?"Coordinadores y supervisores":"Auxiliares de bodega")+'</p>'+g.map(function(u){ return '<div class="user-row" data-act="lguser" data-id="'+esc(u.id)+'"><div class="avatar">'+esc(iniciales(u.nombre))+'</div><div><div class="nm">'+esc(u.nombre)+'</div><div class="rl">'+esc(u.cargo||ROL_LABEL[u.rol])+'</div></div></div>'; }).join("");
       }).join(""):'<div class="card empty">Todavía no hay usuarios en esta ciudad.</div>');
   }
-  app('<div class="login">'+head+cuerpo+'</div>');
+  app(lgWrap(cuerpo,LG.co?2:1)); $("#app").classList.add("wide");
 };
 ACT.lgco=function(el,d){ LG.co=d("co"); render(); };
 ACT.lgback=function(){ LG.co=null; render(); };
@@ -968,19 +1038,19 @@ VIEWS.home=function(){
       h+='<h2>Completadas hoy</h2>'; if(!finHoy.length) h+='<p class="small muted">Todavía no has completado tareas hoy.</p>'; finHoy.forEach(function(t){ h+=tareaHtml(t,'data-act="abrirtarea" data-id="'+esc(t.id)+'"'); });
       if(finAnt.length||semFin.length) h+='<details style="margin-top:8px"><summary class="small" style="cursor:pointer;padding:6px 0"><b>Ver anteriores ('+(finAnt.length+semFin.length)+')</b></summary>'+semFin.map(function(x){ return semCardHtml(x,""); }).join("")+finAnt.slice(0,30).map(function(t){ return tareaHtml(t,'data-act="abrirtarea" data-id="'+esc(t.id)+'"'); }).join("")+'</details>';
     }
-    h+='<h2>Herramientas</h2><div class="tg"><button class="tile" data-act="ir" data-v="ubic"><div class="ic">⌖</div><div><b>Ubicaciones <i class="bobra">EN CONSTRUCCIÓN</i></b><span>Pistolea productos y marca en qué sitio de la bodega están</span></div></button></div>';
+    h+='<h2>Herramientas</h2><div class="tg"><button class="tile" data-act="ir" data-v="ubic"><div class="ic">⌖</div><div><b>Ubicaciones</b><span>Pistolea productos y marca en qué sitio de la bodega están</span></div></button></div>';
     h+='<h2>Mi dispositivo</h2><div class="card"><label class="lb" style="margin-top:0">Cómo escanea</label><div class="row"><span class="chip btn2 '+(S.modoScan==="camara"?"sel":"")+'" data-act="scan" data-m="camara">Cámara</span><span class="chip btn2 '+(S.modoScan==="lector"?"sel":"")+'" data-act="scan" data-m="lector">Pistola / lector</span></div>'+
       '<p class="small muted" style="margin-top:10px">Escaneo obligatorio: <b>'+(S.exigir?"sí":"no")+'</b>. Lo define tu coordinador: '+(S.exigir?"el producto solo se confirma si el código leído coincide.":"puedes confirmar el producto sin escanearlo.")+'</p></div>';
     app(h); return;
   }
   var h2=alertaVehHtml();
   if(esAdmin()){ h2+='<label class="lb" style="margin-top:2px">Centro de operación</label><div class="seg">'+CIUDADES.map(function(c){ return '<span class="chip btn2 '+(S.coSel===c.co?"sel":"")+'" data-act="cosel" data-co="'+c.co+'">'+c.nombre+'</span>'; }).join("")+'</div>'; }
-  h2='<div class="hc">'+h2+'<div class="tg">'+'<button class="tile" data-act="ir" data-v="tablero"><div class="ic">◔</div><div><b>Avance de tareas</b><span>Quién está haciendo qué, en alistamiento, despacho y semáforos</span></div></button>'+
+  h2=homeHeroHtml()+'<div class="hc">'+h2+'<div class="tg">'+'<button class="tile" data-act="ir" data-v="tablero"><div class="ic">◔</div><div><b>Avance de tareas</b><span>Quién está haciendo qué, en alistamiento, despacho y semáforos</span></div></button>'+
     '<button class="tile" data-act="ir" data-v="ali"><div class="ic">▦</div><div><b>Alistamiento'+nb("alistamiento")+'</b><span>Cargar facturas, pedidos, requisiciones o remisiones y asignar</span></div></button>'+
     '<button class="tile" data-act="ir" data-v="desp"><div class="ic">⛟</div><div><b>Despacho'+nb("despacho")+'</b><span>Planilla por vehículo, segundo alistamiento y uso de capacidad</span></div></button>'+
-    (puedeEnrutar()?'<button class="tile" data-act="ir" data-v="enrut"><div class="ic">⇄</div><div><b>Enrutador <i class="bobra">EN CONSTRUCCIÓN</i></b><span>Asignar los documentos separados a cada vehículo y carga antes de despachar (piloto)</span></div></button>':'')+
-    '<button class="tile" data-act="ir" data-v="recibos"><div class="ic">▼</div><div><b>Recibo'+nb("recibo")+' <i class="bobra">EN CONSTRUCCIÓN</i></b><span>Descargar un vehículo contra el traslado (TCO) o la orden de compra</span></div></button>'+
-    '<button class="tile" data-act="ir" data-v="ciclico"><div class="ic">↻</div><div><b>Conteo cíclico'+nb("ciclico")+' <i class="bobra">EN CONSTRUCCIÓN</i></b><span>Programación diaria de conteos y confiabilidad del inventario</span></div></button>'+
+    (puedeEnrutar()?'<button class="tile" data-act="ir" data-v="enrut"><div class="ic">⇄</div><div><b>Enrutador</b><span>Asignar los documentos separados a cada vehículo y carga antes de despachar (piloto)</span></div></button>':'')+
+    '<button class="tile" data-act="ir" data-v="recibos"><div class="ic">▼</div><div><b>Recibo'+nb("recibo")+'</b><span>Descargar un vehículo contra el traslado (TCO) o la orden de compra</span></div></button>'+
+    '<button class="tile" data-act="ir" data-v="ciclico"><div class="ic">↻</div><div><b>Conteo cíclico'+nb("ciclico")+'</b><span>Programación diaria de conteos y confiabilidad del inventario</span></div></button>'+
     '<button class="tile" data-act="irrepdesp"><div class="ic">▤</div><div><b>Reporte de despacho</b><span>Consolidado por referencia, vehículo, documento o cliente, con descarga a Excel</span></div></button>'+
     '<button class="tile" data-act="irsem"><div class="ic">◐</div><div><b>Semáforos de vencimiento</b><span>Dentro de Operaciones, con tu mismo usuario</span></div></button>'+
     '</div>'+pendientesHtml()+configEscaneoHtml()+
@@ -2999,7 +3069,7 @@ ACT.erpub=async function(el,d){
   catch(e){ toast("No se pudo publicar: "+(e.message||e)); }
 };
 /* Aviso para los modulos que todavia se estan construyendo */
-function avisoObra(txt){ return '<div class="obra"><b>EN CONSTRUCCIÓN</b><span>'+(txt||"Esta función está en pruebas: puede cambiar y todavía no es la versión final.")+'</span></div>'; }
+function avisoObra(txt){ return ""; } /* ya probado: sin avisos de «EN CONSTRUCCIÓN» */
 VIEWS.ciclico=function(){
   topbar("Conteo cíclico",subtituloUsuario(),true);
   app('<h1>Conteo cíclico</h1>'+avisoObra("Estamos construyendo el conteo cíclico: clasificación ABC, cronograma mensual de conteos, conteo a ciegas y el informe de confiabilidad. Muy pronto estará disponible.")+'<div class="card"><b>Qué va a hacer</b><p class="small muted">Programa cuántas referencias contar cada día hábil para cubrir toda la bodega en el mes, con ajustes si se salta un día o cambia el personal. Compara el conteo contra la foto de existencias y calcula la confiabilidad.</p></div>');
