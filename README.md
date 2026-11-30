@@ -16,7 +16,7 @@ Se usa desde el celular (cámara) y con pistolas RF (lector en modo teclado). Lo
 - Los datos reales no están aquí: están en Supabase.
 
 ## Cómo funciona
-- Los Excel se leen en el dispositivo. De cada archivo solo se conserva lo necesario para operar: referencia, descripción, código de barras, empaque, cantidades, bodega, grupo shopper, línea de proveedor y número de documento; además el nombre del cliente y el valor del documento (para despacho y su reporte). NIT, correos, direcciones y condiciones de pago se descartan al cargar.
+- Los Excel se leen en el dispositivo. De cada archivo solo se conserva lo necesario para operar: referencia, descripción, código de barras, empaque, cantidades, bodega, grupo shopper, línea de proveedor y número de documento; además el nombre del cliente y el valor del documento (para despacho y su reporte). NIT y correos se descartan al cargar. La dirección, el barrio, las notas, la condición de pago, el pedido y el valor de cada documento sí se guardan (para enrutar y para el reporte de despacho) y se depuran a los 10 días.
 - Las tareas, sesiones y avances se comparten entre dispositivos a través de la tabla `documentos` de Supabase.
 
 ## Seguridad: estado actual y pendientes
