@@ -2839,28 +2839,34 @@ function reenvioHtml(){
    Una fila por documento: C.O., fecha, transportadora, placa, planilla, documento, cliente y valor, con subtotal de valor por planilla.
    Lo usan coordinadores y supervisores para compartirlo (Excel) con el área comercial. La transportadora sale de Vehículos (placa → razón social).
    El valor viene del archivo de facturas al cargarlo (columna de valor): se guarda por documento en ops_docs.v; si el archivo no la trae, queda en 0. */
+/* "Carga" = la sesión de alistamiento de donde salió el documento (su nombre, o su id). Permite separar lo real de los ejercicios de prueba. */
+var SESN={};
+function cargaDe(f){ var sid=((CON.docs||{})[f]||{}).sid; return sid?((SESN[sid]||"")+" ["+sid+"]").trim():"Sin sesión (Excel)"; }
+async function cargarNombresSes(){ try{ var rs=await DB.list("ops_sesiones",{filter:{"datos->>co":"eq."+coActual()},all:true}); SESN={}; rs.forEach(function(r){ SESN[r.id]=(r.datos||{}).titulo||""; }); }catch(e){} }
+var _irrep0=ACT.irrepdesp;
+ACT.irrepdesp=function(){ _irrep0(); REPD.carga=""; cargarNombresSes().then(function(){ var c=cur(); if(c&&c.v==="repdesp") render(); }); };
 function filasReporteDocs(){
   var cl=S.desp.clientes||{}, out=[], co=coActual();
   planillasCalc().forEach(function(c){ var pl=c.pl, vv=S.veh[pl.placa]||{};
-    pl.facs.forEach(function(f){ out.push({co:pl.co||co,fecha:pl.fecha,transp:vv.transportadora||"",placa:pl.placa,planilla:etiquetaPl(pl),doc:f,cliente:cl[f]||"",valor:((CON.docs||{})[f]||{}).v||0}); }); });
+    pl.facs.forEach(function(f){ out.push({co:pl.co||co,fecha:pl.fecha,transp:vv.transportadora||"",placa:pl.placa,planilla:etiquetaPl(pl),doc:f,cliente:cl[f]||"",carga:cargaDe(f),valor:((CON.docs||{})[f]||{}).v||0}); }); });
   return out.sort(function(a,b){ return (a.fecha<b.fecha?-1:a.fecha>b.fecha?1:0)||String(a.placa).localeCompare(b.placa)||String(a.planilla).localeCompare(b.planilla,undefined,{numeric:true})||String(a.doc).localeCompare(b.doc,undefined,{numeric:true}); });
 }
 function reporteDocsFiltrado(){
   var q=normH(REPD.q); return filasReporteDocs().filter(function(r){
-    if(REPD.placa&&r.placa!==REPD.placa) return false; if(REPD.fecha&&r.fecha!==REPD.fecha) return false; if(REPD.transp&&r.transp!==REPD.transp) return false; if(REPD.pl&&r.planilla!==REPD.pl) return false;
-    return !q||normH(r.doc+" "+r.cliente+" "+r.placa+" "+r.planilla+" "+r.transp).indexOf(q)>=0; });
+    if(REPD.placa&&r.placa!==REPD.placa) return false; if(REPD.fecha&&r.fecha!==REPD.fecha) return false; if(REPD.transp&&r.transp!==REPD.transp) return false; if(REPD.pl&&r.planilla!==REPD.pl) return false; if(REPD.carga&&r.carga!==REPD.carga) return false;
+    return !q||normH(r.doc+" "+r.cliente+" "+r.placa+" "+r.planilla+" "+r.transp+" "+r.carga).indexOf(q)>=0; });
 }
 function repGrupos(rs){ var g=[], idx={}; rs.forEach(function(r){ var k=r.fecha+"|"+r.placa+"|"+r.planilla; if(idx[k]==null){ idx[k]=g.length; g.push({k:k,planilla:r.planilla,placa:r.placa,fecha:r.fecha,transp:r.transp,filas:[],sub:0}); } var x=g[idx[k]]; x.filas.push(r); x.sub+=r.valor; }); return g; }
 ACT.rdexceldoc=function(){
   var rs=reporteDocsFiltrado(); if(!rs.length){ toast("No hay filas con este filtro"); return; }
-  var filas=[["C.O.","Fecha","Transportadora","Placa","Planilla","Documento","Cliente","Valor"]], subs=[], g=repGrupos(rs);
+  var filas=[["C.O.","Fecha","Transportadora","Placa","Planilla","Documento","Cliente","Carga (sesión)","Valor"]], subs=[], g=repGrupos(rs);
   g.forEach(function(x){
     var ini=filas.length+1;
-    x.filas.forEach(function(r){ filas.push([r.co,r.fecha,r.transp,r.placa,r.planilla,r.doc,r.cliente,r.valor]); });
-    var fin=filas.length; filas.push(["","","","",x.planilla,"","Subtotal planilla "+x.planilla,{t:"n",v:x.sub,f:"SUM(H"+ini+":H"+fin+")"}]); subs.push("H"+filas.length);
+    x.filas.forEach(function(r){ filas.push([r.co,r.fecha,r.transp,r.placa,r.planilla,r.doc,r.cliente,r.carga,r.valor]); });
+    var fin=filas.length; filas.push(["","","","",x.planilla,"","Subtotal planilla "+x.planilla,"",{t:"n",v:x.sub,f:"SUM(I"+ini+":I"+fin+")"}]); subs.push("I"+filas.length);
   });
   var tot=g.reduce(function(a,x){ return a+x.sub; },0);
-  filas.push(["","","","","","","TOTAL GENERAL",{t:"n",v:tot,f:"SUM("+subs.join(",")+")"}]);
+  filas.push(["","","","","","","TOTAL GENERAL","",{t:"n",v:tot,f:"SUM("+subs.join(",")+")"}]);
   descargarXlsx("Reporte_despacho_documentos_"+(REPD.fecha||"todas")+".xlsx","Por documento",filas);
 };
 function repDocView(){
@@ -2873,19 +2879,19 @@ function repDocView(){
   var rs=reporteDocsFiltrado(), g=repGrupos(rs), u=function(f){ return uniq(todas.map(f)).filter(Boolean).sort(); };
   var sel=function(id,lbl,vals,cur){ return '<div class="grow"><label class="lb">'+lbl+'</label><select id="'+id+'"><option value="">Todas</option>'+vals.map(function(p){ return '<option'+(cur===p?' selected':'')+'>'+esc(p)+'</option>'; }).join("")+'</select></div>'; };
   h+=chips+'<label class="lb">Buscar</label><input type="search" id="rdq" placeholder="Documento, cliente, placa, planilla o transportadora" value="'+esc(REPD.q)+'">'+
-    '<div class="row" style="margin-top:8px;flex-wrap:wrap">'+sel("rdf","Fecha",u(function(r){ return r.fecha; }),REPD.fecha)+sel("rdt","Transportadora",u(function(r){ return r.transp; }),REPD.transp)+sel("rdp","Placa",u(function(r){ return r.placa; }),REPD.placa)+sel("rdpl","Planilla",u(function(r){ return r.planilla; }),REPD.pl)+'</div>';
+    '<div class="row" style="margin-top:8px;flex-wrap:wrap">'+sel("rdf","Fecha",u(function(r){ return r.fecha; }),REPD.fecha)+sel("rdt","Transportadora",u(function(r){ return r.transp; }),REPD.transp)+sel("rdp","Placa",u(function(r){ return r.placa; }),REPD.placa)+sel("rdpl","Planilla",u(function(r){ return r.planilla; }),REPD.pl)+sel("rdc","Carga (sesión de alistamiento)",u(function(r){ return r.carga; }),REPD.carga)+'</div>';
   var tot=rs.reduce(function(a,r){ return a+r.valor; },0), sinT=rs.filter(function(r){ return !r.transp; }).length, sinV=rs.filter(function(r){ return !(r.valor>0); }).length;
   h+='<div class="kpis"><div class="kpi"><b>'+nf(rs.length)+'</b><span>Documentos</span></div><div class="kpi"><b>'+nf(g.length)+'</b><span>Planillas</span></div><div class="kpi"><b>$ '+nf(tot)+'</b><span>Valor total</span></div></div>';
   if(sinT) h+='<div class="hint warn" style="margin-top:8px">'+nf(sinT)+' documentos sin transportadora: complétala en Administración → Vehículos (o carga el listado de transportadoras).</div>';
   if(sinV) h+='<div class="hint warn" style="margin-top:8px">'+nf(sinV)+' documentos sin valor: el valor se toma de la columna de valor del archivo de facturas al cargarlo; los cargados antes de este cambio, o sin esa columna, salen en 0.</div>';
   h+='<button class="btn gold block" data-act="rdexceldoc" style="margin-top:8px">Descargar Excel (con este filtro)</button><div class="sp"></div>';
-  h+='<div class="mt-scroll"><table class="mt" style="min-width:900px"><thead><tr><th>C.O.</th><th>Fecha</th><th>Transportadora</th><th>Placa</th><th>Planilla</th><th>Documento</th><th>Cliente</th><th style="text-align:right">Valor</th></tr></thead><tbody>'+
-    g.slice(0,60).map(function(x){ return x.filas.map(function(r){ return '<tr><td>'+esc(r.co)+'</td><td>'+esc(r.fecha)+'</td><td>'+esc(r.transp)+'</td><td class="mono"><b>'+esc(r.placa)+'</b></td><td>'+esc(r.planilla)+'</td><td class="mono">'+esc(r.doc)+'</td><td>'+esc(r.cliente)+'</td><td style="text-align:right">'+(r.valor>0?nf(r.valor):'<span class="muted">—</span>')+'</td></tr>'; }).join("")+
-      '<tr style="background:#f4efe4;font-weight:700"><td colspan="7" style="text-align:right">Subtotal planilla '+esc(x.planilla)+'</td><td style="text-align:right">'+nf(x.sub)+'</td></tr>'; }).join("")+'</tbody></table></div>'+
+  h+='<div class="mt-scroll"><table class="mt" style="min-width:900px"><thead><tr><th>C.O.</th><th>Fecha</th><th>Transportadora</th><th>Placa</th><th>Planilla</th><th>Documento</th><th>Cliente</th><th>Carga</th><th style="text-align:right">Valor</th></tr></thead><tbody>'+
+    g.slice(0,60).map(function(x){ return x.filas.map(function(r){ return '<tr><td>'+esc(r.co)+'</td><td>'+esc(r.fecha)+'</td><td>'+esc(r.transp)+'</td><td class="mono"><b>'+esc(r.placa)+'</b></td><td>'+esc(r.planilla)+'</td><td class="mono">'+esc(r.doc)+'</td><td>'+esc(r.cliente)+'</td><td class="small">'+esc(r.carga)+'</td><td style="text-align:right">'+(r.valor>0?nf(r.valor):'<span class="muted">—</span>')+'</td></tr>'; }).join("")+
+      '<tr style="background:#f4efe4;font-weight:700"><td colspan="8" style="text-align:right">Subtotal planilla '+esc(x.planilla)+'</td><td style="text-align:right">'+nf(x.sub)+'</td></tr>'; }).join("")+'</tbody></table></div>'+
     (g.length>60?'<p class="small muted">Se muestran 60 de '+g.length+' planillas: afina el filtro. El Excel trae todas.</p>':'');
   app(h); $("#app").classList.add("wide");
   enlazarBuscador("rdq",function(v){ REPD.q=v; });
-  [["#rdf","fecha"],["#rdt","transp"],["#rdp","placa"],["#rdpl","pl"]].forEach(function(x){ var s=$(x[0]); if(s) s.onchange=function(){ REPD[x[1]]=s.value; render(); }; });
+  [["#rdf","fecha"],["#rdt","transp"],["#rdp","placa"],["#rdpl","pl"],["#rdc","carga"]].forEach(function(x){ var s=$(x[0]); if(s) s.onchange=function(){ REPD[x[1]]=s.value; render(); }; });
 }
 /* Carga de transportadoras desde Excel: C.O., Vehículo (placa) y Razón social del transportador; crea o completa el vehículo de ese C.O. */
 ACT.vhtransp=function(){
