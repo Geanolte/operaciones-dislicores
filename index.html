@@ -3988,60 +3988,82 @@ ACT.rnexcel=function(){
 /* ===== 64e_conteo_libre.js ===== */
 /* ====================== CONTEO LIBRE POR BODEGA ======================
    El auxiliar elige la bodega que va a contar y cuenta A CIEGAS: escanea cada producto y escribe cajas y unidades sueltas.
-   No necesita plan ni foto de existencias. Varios auxiliares pueden contar la MISMA bodega el mismo día: cada uno guarda su propio documento
+   No necesita plan. Varios auxiliares pueden contar la MISMA bodega el mismo día: cada uno guarda su propio documento
    (conteos_libres, id = sesión--usuario) y el consolidado suma lo de todos por referencia, sin que se pisen. Lo ve y lo cierra el coordinador.
+   OPCIONAL: el coordinador puede cargar las existencias de SIESA de esa bodega (conteos_libres_foto, id = sesión). Con ellas se reconocen los
+   productos aunque no estén en el maestro (rentas), se sabe cuáles faltan por contar y el consolidado muestra Sistema / Contado / Diferencia.
    Sesión = CL<aammdd>-<C.O.>-<bodega>; si ya se cerró una el mismo día, la siguiente lleva sufijo -2, -3… El historial queda guardado. */
-var CL={sid:"",bodega:"",docs:[],q:"",hist:false,vista:"mio",cargando:false,err:""};
+var CL={sid:"",bodega:"",docs:[],foto:null,q:"",hist:false,vista:"mio",soloDif:false,cargando:false,err:""};
 var CL_SUF=["001","004","005","006","010"];
 function clBodegaLimpia(s){ return String(s||"").toUpperCase().replace(/[^A-Z0-9-]/g,""); }
-function clUe(ref){ var m=S.mae[ref]||{}; return m.u>1?m.u:1; }
+/* datos de un producto: primero lo que trae el archivo de existencias de la sesión; si no, el maestro */
+function clInfo(ref){
+  var f=CL.foto&&CL.foto.refs&&CL.foto.refs[ref], m=S.mae[ref]||{};
+  return {d:(f&&f.d)||m.d||"",b:(f&&f.b)||m.b||"",ue:(f&&f.ue>1)?f.ue:(m.u>1?m.u:1),esp:f?f.e:null,enArchivo:!!f,enMaestro:!!S.mae[ref]};
+}
+function clUe(ref){ return clInfo(ref).ue; }
 async function clCargar(){
   CL.cargando=true;
   try{ var rs=await DB.list("conteos_libres",{filter:{"datos->>co":"eq."+coActual()},all:true}); CL.docs=rs.map(function(r){ return {id:r.id,d:r.datos||{}}; }); CL.err=""; }
   catch(e){ CL.err="No se pudo traer los conteos: "+(e.message||e); }
   CL.cargando=false;
 }
-function clRefrescar(){ return clCargar().then(function(){ var c=cur(); if(c&&c.v==="conteolibre") render(); }); }
+async function clTraerFoto(){
+  CL.foto=null; if(!CL.sid) return;
+  try{ var r=await DB.get("conteos_libres_foto",CL.sid); CL.foto=r?r.datos:null; }catch(e){}
+}
+function clRefrescar(){ return Promise.all([clCargar(),clTraerFoto()]).then(function(){ var c=cur(); if(c&&c.v==="conteolibre") render(); }); }
 function clSesiones(){
-  var m={}; CL.docs.forEach(function(x){ var d=x.d; if(!d.sid) return; var s=m[d.sid]; if(!s) s=m[d.sid]={sid:d.sid,bodega:d.bodega,fecha:d.fecha,estado:"abierto",aux:[],refs:{},tot:0};
-    if(d.estado==="cerrado") s.estado="cerrado"; s.aux.push(x); });
+  var m={}; CL.docs.forEach(function(x){ var d=x.d; if(!d.sid) return; var s=m[d.sid]; if(!s) s=m[d.sid]={sid:d.sid,bodega:d.bodega,fecha:d.fecha,estado:"abierto",aux:[],marcas:[],conFoto:false,refs:{},tot:0};
+    if(d.estado==="cerrado") s.estado="cerrado"; if(d.tipo==="sesion"){ s.marcas.push(x); if(d.conFoto) s.conFoto=true; } else s.aux.push(x); });
   return Object.keys(m).map(function(k){ var s=m[k]; s.aux.forEach(function(x){ var c=x.d.cont||{}; Object.keys(c).forEach(function(r){ s.refs[r]=(s.refs[r]||0)+(+c[r]||0); s.tot+=(+c[r]||0); }); }); s.nref=Object.keys(s.refs).length; return s; })
     .sort(function(a,b){ return a.fecha<b.fecha?1:a.fecha>b.fecha?-1:(a.sid<b.sid?1:-1); });
 }
 function clSesion(sid){ return clSesiones().filter(function(s){ return s.sid===sid; })[0]; }
 function clMio(){ var id=CL.sid+"--"+S.me.id; return CL.docs.filter(function(x){ return x.id===id; })[0]; }
+/* Consolidado: lo contado por todos (+ lo que trae el archivo de existencias, aunque nadie lo haya contado) */
 function clConsolidado(s){
-  var m={}; (s?s.aux:[]).forEach(function(x){ var c=x.d.cont||{}; Object.keys(c).forEach(function(r){ var o=m[r]; if(!o){ var mm=S.mae[r]||{}; o=m[r]={ref:r,desc:mm.d||"",ue:clUe(r),total:0,por:[]}; } o.total+=(+c[r]||0); o.por.push({n:x.d.nombre||nombreDe(x.d.uid),u:+c[r]||0}); }); });
-  return Object.keys(m).sort(ordenRef).map(function(k){ return m[k]; });
+  var m={}; (s?s.aux:[]).forEach(function(x){ var c=x.d.cont||{}; Object.keys(c).forEach(function(r){ var o=m[r]; if(!o){ var i=clInfo(r); o=m[r]={ref:r,desc:i.d,ue:i.ue,esp:i.esp,total:0,por:[],contada:true}; } o.total+=(+c[r]||0); o.por.push({n:x.d.nombre||nombreDe(x.d.uid),u:+c[r]||0}); }); });
+  if(CL.foto&&s&&s.sid===CL.sid) Object.keys(CL.foto.refs||{}).forEach(function(r){ if(m[r]) return; var i=clInfo(r); if(!(i.esp>0)) return; m[r]={ref:r,desc:i.d,ue:i.ue,esp:i.esp,total:0,por:[],contada:false}; });
+  return Object.keys(m).sort(ordenRef).map(function(k){ var o=m[k]; o.dif=o.esp==null?null:o.total-o.esp; o.estado=!o.contada?"Sin contar":o.esp==null?"Hallazgo":o.dif===0?"Cuadra":o.dif<0?"Faltante":"Sobrante"; return o; });
 }
-/* busca la referencia por código de barras o por referencia en el maestro */
+/* busca la referencia por código de barras o por referencia: primero el archivo de existencias, luego el maestro */
 function clBuscar(code){
-  var c=normCod(code); if(!c) return ""; var ks=Object.keys(S.mae), i;
+  var c=normCod(code); if(!c) return "";
+  var fs=CL.foto&&CL.foto.refs?Object.keys(CL.foto.refs):[], i;
+  for(i=0;i<fs.length;i++){ if(normCod(fs[i])===c) return fs[i]; }
+  for(i=0;i<fs.length;i++){ var bf=normCod(CL.foto.refs[fs[i]].b); if(bf&&bf===c) return fs[i]; }
+  var ks=Object.keys(S.mae);
   for(i=0;i<ks.length;i++){ if(normCod(ks[i])===c) return ks[i]; }
   for(i=0;i<ks.length;i++){ var b=normCod((S.mae[ks[i]]||{}).b); if(b&&b===c) return ks[i]; }
   return "";
 }
-ACT.irconteolibre=function(){ CL={sid:"",bodega:"",docs:[],q:"",hist:false,vista:"mio",cargando:true,err:""}; go("conteolibre"); clRefrescar(); };
-ACT.clco=function(el,d){ S.coSel=d("co"); LS.setRaw("ops_cosel",S.coSel); CL.sid=""; CL.bodega=""; CL.docs=[]; render(); clRefrescar(); };
+function clResolver(b){
+  var hoyF=hoy(), ses=clSesiones().filter(function(s){ return s.bodega===b&&s.fecha===hoyF; }), ab=ses.filter(function(s){ return s.estado==="abierto"; })[0];
+  return {abierta:!!ab,sid:ab?ab.sid:("CL"+hoyF.slice(2).replace(/-/g,"")+"-"+coActual()+"-"+b+(ses.length?"-"+(ses.length+1):""))};
+}
+ACT.irconteolibre=function(){ CL={sid:"",bodega:"",docs:[],foto:null,q:"",hist:false,vista:"mio",soloDif:false,cargando:true,err:""}; go("conteolibre"); clRefrescar(); };
+ACT.clco=function(el,d){ S.coSel=d("co"); LS.setRaw("ops_cosel",S.coSel); CL.sid=""; CL.bodega=""; CL.docs=[]; CL.foto=null; render(); clRefrescar(); };
 ACT.clactualizar=function(){ clRefrescar(); };
-ACT.clsalir=function(){ CL.sid=""; CL.bodega=""; CL.q=""; render(); clRefrescar(); };
+ACT.clsalir=function(){ CL.sid=""; CL.bodega=""; CL.q=""; CL.foto=null; render(); clRefrescar(); };
 ACT.clsufijo=function(el,d){ var i=$("#clBod"); if(i) i.value=String(coActual()).slice(-2)+d("s"); };
-ACT.clunirse=function(el,d){ var s=clSesion(d("sid")); if(!s) return; CL.sid=s.sid; CL.bodega=s.bodega; CL.q=""; CL.vista="mio"; render(); };
+ACT.clunirse=function(el,d){ var s=clSesion(d("sid")); if(!s) return; CL.sid=s.sid; CL.bodega=s.bodega; CL.q=""; CL.vista="mio"; render(); clTraerFoto().then(function(){ var c=cur(); if(c&&c.v==="conteolibre") render(); }); };
 ACT.clempezar=function(){
   var b=clBodegaLimpia(($("#clBod")||{}).value); if(b.length<2){ toast("Escribe el código de la bodega que vas a contar"); return; }
-  var hoyF=hoy(), ses=clSesiones().filter(function(s){ return s.bodega===b&&s.fecha===hoyF; }), ab=ses.filter(function(s){ return s.estado==="abierto"; })[0];
-  CL.sid=ab?ab.sid:("CL"+hoyF.slice(2).replace(/-/g,"")+"-"+coActual()+"-"+b+(ses.length?"-"+(ses.length+1):"")); CL.bodega=b; CL.q=""; CL.vista="mio"; render();
+  var r=clResolver(b); CL.sid=r.sid; CL.bodega=b; CL.q=""; CL.vista="mio"; CL.foto=null; render();
+  if(r.abierta) clTraerFoto().then(function(){ var c=cur(); if(c&&c.v==="conteolibre") render(); });
 };
 ACT.clhist=function(){ CL.hist=!CL.hist; render(); };
-ACT.clver=function(el,d){ var s=clSesion(d("sid")); if(!s) return; CL.sid=s.sid; CL.bodega=s.bodega; CL.q=""; CL.vista="cons"; render(); };
+ACT.clver=function(el,d){ var s=clSesion(d("sid")); if(!s) return; CL.sid=s.sid; CL.bodega=s.bodega; CL.q=""; CL.vista="cons"; render(); clTraerFoto().then(function(){ var c=cur(); if(c&&c.v==="conteolibre") render(); }); };
 ACT.clvista=function(el,d){ CL.vista=d("v"); render(); };
-ACT.clescanear=function(){ escanear("Escanear producto",function(code){ var ref=clBuscar(code); if(!ref){ toast("Ese código no está en el maestro de productos. Apártalo e informa al coordinador.",5500); return; } clConteo(ref); }); };
+ACT.cldif=function(){ CL.soloDif=!CL.soloDif; render(); };
+ACT.clescanear=function(){ escanear("Escanear producto",function(code){ var ref=clBuscar(code); if(!ref){ toast("Ese código no está en el archivo de existencias ni en el maestro. Apártalo e informa al coordinador.",5500); return; } clConteo(ref); }); };
 ACT.clln=function(el,d){ clConteo(d("r")); };
 function clAbierto(){ var s=CL.sid?clSesion(CL.sid):null; return !s||s.estado==="abierto"; }
 function clConteo(ref){
   if(!clAbierto()){ toast("Este conteo ya está cerrado"); return; }
-  var m=S.mae[ref]||{}, ue=clUe(ref), hayC=ue>1, mio=clMio(), cc=mio?(mio.d.cont||{})[ref]:undefined, ya=cc!==undefined;
-  var bg=abrirSheet('<div class="row"><span class="r mono" style="font-weight:700;color:var(--gold-dark)">'+esc(ref)+'</span><span class="chip info">Bodega '+esc(CL.bodega)+'</span></div><h3>'+esc(m.d||"(sin descripción en el maestro)")+'</h3><div class="muted small">Código de barras: <span class="mono">'+esc(m.b||"sin dato")+'</span>'+(hayC?' · empaque de '+ue:'')+'</div><div class="sp"></div>'+
+  var m=clInfo(ref), ue=m.ue, hayC=ue>1, mio=clMio(), cc=mio?(mio.d.cont||{})[ref]:undefined, ya=cc!==undefined;
+  var bg=abrirSheet('<div class="row"><span class="r mono" style="font-weight:700;color:var(--gold-dark)">'+esc(ref)+'</span><span class="chip info">Bodega '+esc(CL.bodega)+'</span></div><h3>'+esc(m.d||"(sin descripción)")+'</h3><div class="muted small">Código de barras: <span class="mono">'+esc(m.b||"sin dato")+'</span>'+(hayC?' · empaque de '+ue:'')+'</div><div class="sp"></div>'+
     '<div class="muted small">Lo que llevas contado de esta referencia</div><div class="big">'+(ya?esc(fmtQty(cc,ue)):'0')+'</div><div class="sp"></div>'+
     '<div class="row">'+(hayC?'<div class="grow"><label class="lb" style="margin-top:0">Cajas</label><input id="clC" type="number" min="0" inputmode="numeric" placeholder="0"></div>':'')+'<div class="grow"><label class="lb" style="margin-top:0">Unidades sueltas</label><input id="clU" type="number" min="0" inputmode="numeric" placeholder="0"></div></div><div class="sp"></div>'+
     '<button class="btn gold block" id="clSum">Sumar a lo contado</button><div class="sp"></div><button class="btn ghost block" id="clSet">Fijar como total contado</button>'+(ya?'<div class="sp"></div><button class="btn ghost sm" id="clClr">Borrar el conteo de esta referencia</button>':'')+'<div class="sp"></div><button class="btn ghost block" id="clX">Cerrar</button>');
@@ -4068,43 +4090,80 @@ async function clGuardar(ref,modo,v){
 ACT.clcerrar=async function(){
   var s=clSesion(CL.sid); if(!s||!esCoord()) return; if(s.estado==="cerrado"){ toast("Ya está cerrado"); return; }
   if(!confirm("¿Cerrar el conteo de la bodega "+CL.bodega+"? Participaron "+s.aux.length+" auxiliar"+(s.aux.length>1?"es":"")+" y hay "+s.nref+" referencias contadas. Después nadie podrá sumar más.")) return;
-  try{ for(var i=0;i<s.aux.length;i++){ await DB.patch("conteos_libres",s.aux[i].id,{estado:"cerrado",cierreEn:ahora(),cierrePor:S.me.id}); } toast("Conteo cerrado",4000); await clCargar(); render(); }
+  try{ var todos=s.aux.concat(s.marcas); for(var i=0;i<todos.length;i++){ await DB.patch("conteos_libres",todos[i].id,{estado:"cerrado",cierreEn:ahora(),cierrePor:S.me.id}); } toast("Conteo cerrado",4000); await clCargar(); render(); }
   catch(e){ toast("No se pudo cerrar: "+(e.message||e),6000); }
 };
 ACT.clexcel=function(){
   var s=clSesion(CL.sid); if(!s){ toast("No hay datos"); return; } var cs=clConsolidado(s); if(!cs.length){ toast("Todavía no hay referencias contadas"); return; }
-  var filas=[["Fecha","Bodega","Referencia","Descripcion","U.E","Cajas","Sueltas","Total unidades","Auxiliares","Detalle por auxiliar"]].concat(cs.map(function(o){ var x=cajasUni(o.total,o.ue); return [s.fecha,s.bodega,o.ref,o.desc,o.ue,x.c,x.s,o.total,o.por.length,o.por.map(function(p){ return p.n+" "+p.u; }).join("; ")]; }));
+  var conF=!!CL.foto, cab=["Fecha","Bodega","Referencia","Descripcion","U.E","Cajas","Sueltas","Total unidades"].concat(conF?["Sistema (u.)","Diferencia (u.)","Estado"]:[]).concat(["Auxiliares","Detalle por auxiliar"]);
+  var filas=[cab].concat(cs.map(function(o){ var x=cajasUni(o.total,o.ue); return [s.fecha,s.bodega,o.ref,o.desc,o.ue,x.c,x.s,o.total].concat(conF?[o.esp==null?"":o.esp,o.dif==null?"":o.dif,o.estado]:[]).concat([o.por.length,o.por.map(function(p){ return p.n+" "+p.u; }).join("; ")]); }));
   descargarXlsx("Conteo_libre_"+s.bodega+"_"+s.fecha+".xlsx","Consolidado",filas);
 };
+/* ---- archivo de existencias de SIESA (opcional, solo coordinador) ---- */
+function clLeerFoto(lista,bodega){
+  var refs={}, err=[], vistas={}, filas=0;
+  lista.forEach(function(it){ var t=tablaDe(it.wb,["referencia"],"DATOS"); if(!t){ err.push(it.f.name+": no es un archivo de existencias (falta «Referencia»)"); return; }
+    var h=t.hdr.map(normH), c=function(x){ return h.indexOf(x); }, iB=c("bodega"), iR=c("referencia"), iD=c("desc. item"), iE=c("existencia"), iBar=c("codigo barra principal"), iF=c("factor u.m.");
+    if(iB<0||iE<0){ err.push(it.f.name+": faltan las columnas «Bodega» o «Existencia»"); return; }
+    t.rows.forEach(function(r){ var ref0=String(r[iR]||"").trim(); if(!ref0) return; var b=String(r[iB]||"").trim().toUpperCase(); vistas[b]=1; if(b!==bodega) return;
+      var ref=normRef(ref0), q=parseDbl(r[iE]); filas++; var o=refs[ref]; if(!o) o=refs[ref]={d:iD>=0?String(r[iD]||""):"",b:iBar>=0?String(r[iBar]||"").trim().replace(/^-$/,""):"",ue:iF>=0?(parseDbl(r[iF])||1):1,e:0}; o.e+=q; }); });
+  Object.keys(refs).forEach(function(k){ if(!(refs[k].e>0)) delete refs[k]; });
+  return {refs:refs,n:Object.keys(refs).length,filas:filas,err:err,bodegas:Object.keys(vistas).sort()};
+}
+async function clSubirFoto(sid,bodega){
+  elegirExcels(async function(l){
+    var r=clLeerFoto(l,bodega); r.err.forEach(function(e){ toast(e,5000); });
+    if(!r.n){ toast("El archivo no trae existencias de la bodega "+bodega+(r.bodegas.length?". Trae: "+r.bodegas.slice(0,8).join(", "):""),7000); return; }
+    var ya=CL.foto&&CL.sid===sid; if(ya&&!confirm("Esta sesión ya tiene existencias cargadas. ¿Reemplazarlas por las del archivo nuevo?")) return;
+    try{
+      await DB.set("conteos_libres_foto",sid,{sid:sid,co:coActual(),bodega:bodega,fecha:hoy(),refs:r.refs,n:r.n,cargadoPor:S.me.id,cargadoEn:ahora()});
+      var ses=clSesion(sid); if(!ses||!ses.marcas.length) await DB.set("conteos_libres",sid+"--SES",{sid:sid,co:coActual(),bodega:bodega,fecha:hoy(),tipo:"sesion",conFoto:true,estado:"abierto",creadoPor:S.me.id,creadoEn:ahora()});
+      else await DB.patch("conteos_libres",ses.marcas[0].id,{conFoto:true});
+      CL.sid=sid; CL.bodega=bodega; CL.vista="cons"; await clCargar(); await clTraerFoto(); toast(r.n+" referencias con existencia en la bodega "+bodega,5000); render();
+    }catch(e){ toast("No se pudo guardar las existencias: "+(e.message||e),7000); }
+  });
+}
+ACT.clempezarfoto=function(){
+  if(!esCoord()){ toast("Solo el coordinador carga las existencias"); return; }
+  var b=clBodegaLimpia(($("#clBod")||{}).value); if(b.length<2){ toast("Primero escribe el código de la bodega"); return; }
+  clSubirFoto(clResolver(b).sid,b);
+};
+ACT.clfoto=function(){ if(!esCoord()||!CL.sid) return; clSubirFoto(CL.sid,CL.bodega); };
 function clInicioHtml(){
   var hoyF=hoy(), ses=clSesiones(), act=ses.filter(function(s){ return s.estado==="abierto"; }), pre=String(coActual()).slice(-2), h="";
-  if(act.length) h+='<h2>Conteos abiertos</h2><p class="small muted">Si la bodega ya se está contando, únete: lo de todos se suma en un solo resultado.</p>'+act.map(function(s){ return '<div class="card gold"><div class="row"><b class="grow">Bodega '+esc(s.bodega)+'</b><span class="chip info">'+esc(s.fecha.slice(5))+'</span></div><div class="small muted">'+s.aux.length+' auxiliar'+(s.aux.length>1?'es':'')+' contando</div><div class="sp"></div><button class="btn gold block" data-act="clunirse" data-sid="'+esc(s.sid)+'">Unirme y contar</button></div>'; }).join("");
-  h+='<h2>Empezar a contar una bodega</h2><div class="card"><label class="lb" style="margin-top:0">Código de la bodega</label><input id="clBod" type="text" placeholder="Escribe el código o elige uno" autocapitalize="characters"><div class="row" style="margin-top:8px;flex-wrap:wrap">'+CL_SUF.map(function(x){ return '<span class="chip btn2" data-act="clsufijo" data-s="'+x+'">'+pre+x+'</span>'; }).join("")+'</div><p class="small muted">Los botones solo rellenan el código; puedes corregirlo. Cuenta a ciegas: escaneas cada producto y escribes cajas y unidades sueltas.</p><button class="btn gold block" data-act="clempezar">Empezar a contar</button></div>';
+  if(act.length) h+='<h2>Conteos abiertos</h2><p class="small muted">Si la bodega ya se está contando, únete: lo de todos se suma en un solo resultado.</p>'+act.map(function(s){ return '<div class="card gold"><div class="row"><b class="grow">Bodega '+esc(s.bodega)+'</b>'+(s.conFoto?'<span class="chip info">Con existencias</span>':'')+'<span class="chip info">'+esc(s.fecha.slice(5))+'</span></div><div class="small muted">'+s.aux.length+' auxiliar'+(s.aux.length!==1?'es':'')+' contando</div><div class="sp"></div><button class="btn gold block" data-act="clunirse" data-sid="'+esc(s.sid)+'">Unirme y contar</button></div>'; }).join("");
+  h+='<h2>Empezar a contar una bodega</h2><div class="card"><label class="lb" style="margin-top:0">Código de la bodega</label><input id="clBod" type="text" placeholder="Escribe el código o elige uno" autocapitalize="characters"><div class="row" style="margin-top:8px;flex-wrap:wrap">'+CL_SUF.map(function(x){ return '<span class="chip btn2" data-act="clsufijo" data-s="'+x+'">'+pre+x+'</span>'; }).join("")+'</div><p class="small muted">Los botones solo rellenan el código; puedes corregirlo. Cuenta a ciegas: escaneas cada producto y escribes cajas y unidades sueltas.</p><button class="btn gold block" data-act="clempezar">Empezar a contar</button>'+
+    (esCoord()?'<div class="sp"></div><button class="btn ghost block" data-act="clempezarfoto">Cargar las existencias de SIESA de esta bodega (opcional)</button><p class="small muted">Con el archivo la app reconoce los productos aunque no estén en el maestro, ve cuáles faltan por contar y calcula las diferencias. El auxiliar sigue contando a ciegas.</p>':'')+'</div>';
   if(esCoord()){
     h+='<div class="sp"></div><button class="btn ghost block" data-act="clhist">'+(CL.hist?"Ocultar el historial":"Ver el historial de conteos")+'</button>';
-    if(CL.hist){ var cer=ses.filter(function(s){ return s.estado==="cerrado"||s.fecha!==hoyF; }); h+=cer.length?cer.slice(0,60).map(function(s){ return '<div class="card"><div class="row"><b class="grow">Bodega '+esc(s.bodega)+' · '+esc(s.fecha)+'</b><span class="chip '+(s.estado==="cerrado"?"st-ok":"warn")+'">'+(s.estado==="cerrado"?"Cerrado":"Abierto")+'</span></div><div class="small muted">'+s.aux.length+' auxiliar'+(s.aux.length>1?'es':'')+' · '+nf(s.nref)+' referencias · '+nf(s.tot)+' unidades</div><div class="sp"></div><button class="btn ghost sm" data-act="clver" data-sid="'+esc(s.sid)+'">Ver consolidado</button></div>'; }).join(""):'<p class="muted small">Aún no hay conteos anteriores.</p>'; }
+    if(CL.hist){ var cer=ses.filter(function(s){ return s.estado==="cerrado"||s.fecha!==hoyF; }); h+=cer.length?cer.slice(0,60).map(function(s){ return '<div class="card"><div class="row"><b class="grow">Bodega '+esc(s.bodega)+' · '+esc(s.fecha)+'</b><span class="chip '+(s.estado==="cerrado"?"st-ok":"warn")+'">'+(s.estado==="cerrado"?"Cerrado":"Abierto")+'</span></div><div class="small muted">'+s.aux.length+' auxiliar'+(s.aux.length!==1?'es':'')+' · '+nf(s.nref)+' referencias · '+nf(s.tot)+' unidades'+(s.conFoto?' · con existencias':'')+'</div><div class="sp"></div><button class="btn ghost sm" data-act="clver" data-sid="'+esc(s.sid)+'">Ver consolidado</button></div>'; }).join(""):'<p class="muted small">Aún no hay conteos anteriores.</p>'; }
   }
   return h;
 }
 function clVistaConteo(){
-  var s=clSesion(CL.sid), abierto=!s||s.estado==="abierto", mio=clMio(), cont=mio?(mio.d.cont||{}):{}, refs=Object.keys(cont).sort(ordenRef), coord=esCoord();
-  var h='<div class="row"><h1 class="grow" style="margin:6px 0">Bodega '+esc(CL.bodega)+'</h1><span class="chip '+(abierto?"warn":"st-ok")+'">'+(abierto?"Abierto":"Cerrado")+'</span></div><div class="small muted">'+esc(hoyTxt(s))+(s?s.aux.length+' auxiliar'+(s.aux.length>1?'es':'')+(abierto?' contando':' participaron'):'Tú eres el primero en esta bodega')+'</div>'+
+  var s=clSesion(CL.sid), abierto=!s||s.estado==="abierto", mio=clMio(), cont=mio?(mio.d.cont||{}):{}, refs=Object.keys(cont).sort(ordenRef), coord=esCoord(), conF=!!CL.foto;
+  var h='<div class="row"><h1 class="grow" style="margin:6px 0">Bodega '+esc(CL.bodega)+'</h1><span class="chip '+(abierto?"warn":"st-ok")+'">'+(abierto?"Abierto":"Cerrado")+'</span></div><div class="small muted">'+esc(hoyTxt(s))+(s?s.aux.length+' auxiliar'+(s.aux.length!==1?'es':'')+(abierto?' contando':' participaron'):'Tú eres el primero en esta bodega')+(conF?' · con existencias de SIESA ('+nf(CL.foto.n||0)+' referencias)':'')+'</div>'+
     '<div class="row" style="margin:8px 0"><button class="btn ghost sm" data-act="clsalir">← Cambiar de bodega</button><span class="grow"></span><button class="btn ghost sm" data-act="clactualizar">Actualizar</button></div>';
   if(coord) h+='<div class="seg" style="margin-bottom:8px"><span class="chip btn2 '+(CL.vista==="mio"?"sel":"")+'" data-act="clvista" data-v="mio">Mi conteo</span><span class="chip btn2 '+(CL.vista==="cons"?"sel":"")+'" data-act="clvista" data-v="cons">Consolidado de todos</span></div>';
   if(coord&&CL.vista==="cons"){
-    var cs=clConsolidado(s), tot=cs.reduce(function(a,o){ return a+o.total; },0);
-    h+='<div class="kpis"><div class="kpi"><b>'+nf(cs.length)+'</b><span>Referencias</span></div><div class="kpi"><b>'+nf(tot)+'</b><span>Unidades</span></div><div class="kpi"><b>'+(s?s.aux.length:0)+'</b><span>Auxiliares</span></div></div>'+
-      '<button class="btn gold block" data-act="clexcel">Descargar Excel del consolidado</button>'+(abierto&&s?'<div class="sp"></div><button class="btn red block" data-act="clcerrar">Cerrar el conteo de esta bodega</button>':'')+'<div class="sp"></div>'+
-      (cs.length?cs.slice(0,300).map(function(o){ return '<div class="line" style="cursor:default"><div style="min-width:0"><div class="r">'+esc(o.ref)+'</div><div class="d">'+esc(o.desc)+'</div><div class="row">'+o.por.map(function(p){ return '<span class="chip info">'+esc(p.n)+' '+esc(fmtQty(p.u,o.ue))+'</span>'; }).join("")+'</div></div><div class="q">'+esc(fmtQty(o.total,o.ue))+'</div></div>'; }).join("")+(cs.length>300?'<p class="small muted">Se muestran 300 de '+cs.length+'; el Excel trae todas.</p>':''):'<p class="muted" style="text-align:center;padding:20px">Todavía nadie ha contado referencias.</p>');
+    var cs=clConsolidado(s), tot=cs.reduce(function(a,o){ return a+o.total; },0), sinC=cs.filter(function(o){ return o.estado==="Sin contar"; }).length, conD=cs.filter(function(o){ return o.estado==="Faltante"||o.estado==="Sobrante"||o.estado==="Hallazgo"; }).length;
+    var vis=(conF&&CL.soloDif)?cs.filter(function(o){ return o.estado!=="Cuadra"; }):cs;
+    h+='<div class="kpis"><div class="kpi"><b>'+nf(cs.length)+'</b><span>Referencias</span></div><div class="kpi"><b>'+nf(tot)+'</b><span>Unidades contadas</span></div><div class="kpi"><b>'+(s?s.aux.length:0)+'</b><span>Auxiliares</span></div>'+(conF?'<div class="kpi"><b>'+nf(sinC)+'</b><span>Sin contar</span></div><div class="kpi"><b>'+nf(conD)+'</b><span>Con diferencia</span></div>':'')+'</div>'+
+      '<button class="btn gold block" data-act="clexcel">Descargar Excel del consolidado</button>'+
+      (abierto?'<div class="sp"></div><button class="btn ghost block" data-act="clfoto">'+(conF?'Reemplazar las existencias de SIESA':'Cargar las existencias de SIESA de esta bodega')+'</button>':'')+
+      (conF?'<div class="sp"></div><button class="btn ghost block" data-act="cldif">'+(CL.soloDif?'Mostrar todas las referencias':'Mostrar solo las que no cuadran')+'</button>':'')+
+      (abierto&&s?'<div class="sp"></div><button class="btn red block" data-act="clcerrar">Cerrar el conteo de esta bodega</button>':'')+'<div class="sp"></div>'+
+      (vis.length?vis.slice(0,300).map(function(o){ var cls=o.estado==="Cuadra"?"ok":(o.estado==="Sin contar"?"":"parc");
+        return '<div class="line '+cls+'" style="cursor:default"><div style="min-width:0"><div class="r">'+esc(o.ref)+'</div><div class="d">'+esc(o.desc)+'</div><div class="row">'+(conF?'<span class="chip '+(o.estado==="Cuadra"?"st-ok":o.estado==="Sin contar"?"info":"warn")+'">'+esc(o.estado)+(o.dif?' '+esc(fmtQty(Math.abs(o.dif),o.ue)):'')+'</span>'+(o.esp!=null?'<span class="chip info">Sistema '+esc(fmtQty(o.esp,o.ue))+'</span>':''):'')+o.por.map(function(p){ return '<span class="chip info">'+esc(p.n)+' '+esc(fmtQty(p.u,o.ue))+'</span>'; }).join("")+'</div></div><div class="q">'+(o.contada?esc(fmtQty(o.total,o.ue)):'<span class="muted">—</span>')+'</div></div>'; }).join("")+(vis.length>300?'<p class="small muted">Se muestran 300 de '+vis.length+'; el Excel trae todas.</p>':''):'<p class="muted" style="text-align:center;padding:20px">'+(conF&&CL.soloDif?'Todo lo contado cuadra con el sistema.':'Todavía nadie ha contado referencias.')+'</p>');
     return h;
   }
   if(abierto){
     h+='<button class="btn gold block" data-act="clescanear">Escanear un producto</button><label class="lb">O búscalo por referencia, descripción o código</label><input type="search" id="clq" placeholder="Referencia, descripción o código de barras" value="'+esc(CL.q)+'">';
     var q=normH(CL.q);
-    if(q.length>=3){ var ks=Object.keys(S.mae).filter(function(k){ var m=S.mae[k]; return normH(k+" "+(m.d||"")+" "+(m.b||"")).indexOf(q)>=0; }).slice(0,12);
-      h+=ks.length?ks.map(function(k){ var m=S.mae[k]; return '<div class="line" data-act="clln" data-r="'+esc(k)+'"><div style="min-width:0"><div class="r">'+esc(k)+'</div><div class="d">'+esc(m.d||"")+'</div></div></div>'; }).join(""):'<p class="muted small">No hay productos con eso en el maestro.</p>'; }
+    if(q.length>=3){ var vistos={}, ks=[]; (conF?Object.keys(CL.foto.refs):[]).concat(Object.keys(S.mae)).forEach(function(k){ if(vistos[k]||ks.length>=12) return; var i=clInfo(k); if(normH(k+" "+i.d+" "+i.b).indexOf(q)>=0){ vistos[k]=1; ks.push(k); } });
+      h+=ks.length?ks.map(function(k){ return '<div class="line" data-act="clln" data-r="'+esc(k)+'"><div style="min-width:0"><div class="r">'+esc(k)+'</div><div class="d">'+esc(clInfo(k).d)+'</div></div></div>'; }).join(""):'<p class="muted small">No hay productos con eso.</p>'; }
   }
-  h+='<h2>Lo que llevas contado ('+refs.length+' referencias)</h2>'+(refs.length?refs.map(function(r){ var m=S.mae[r]||{}, ue=clUe(r); return '<div class="line ok" '+(abierto?'data-act="clln" data-r="'+esc(r)+'"':'style="cursor:default"')+'><div style="min-width:0"><div class="r">'+esc(r)+'</div><div class="d">'+esc(m.d||"")+'</div></div><div class="q">'+esc(fmtQty(cont[r],ue))+'</div></div>'; }).join(""):'<p class="muted" style="text-align:center;padding:20px">Aún no has contado nada. Escanea el primer producto.</p>');
+  h+='<h2>Lo que llevas contado ('+refs.length+' referencias)</h2>'+(refs.length?refs.map(function(r){ var i=clInfo(r); return '<div class="line ok" '+(abierto?'data-act="clln" data-r="'+esc(r)+'"':'style="cursor:default"')+'><div style="min-width:0"><div class="r">'+esc(r)+'</div><div class="d">'+esc(i.d)+'</div></div><div class="q">'+esc(fmtQty(cont[r],i.ue))+'</div></div>'; }).join(""):'<p class="muted" style="text-align:center;padding:20px">Aún no has contado nada. Escanea el primer producto.</p>');
   if(!abierto) h+='<div class="hint">Este conteo ya fue cerrado por el coordinador.</div>';
   return h;
 }
