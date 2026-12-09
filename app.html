@@ -3627,7 +3627,8 @@ VIEWS.ciclico=function(){
   if(!s.pend) h+='<div class="hint" style="border-color:#2e7d32"><b>Plan completo:</b> se contó toda la bodega.</div>';
   /* informe */
   h+='<h2>Confiabilidad</h2><div class="kpis"><div class="kpi"><b>'+(inf.conf==null?"—":pct(inf.conf))+'</b><span>Confiabilidad</span></div><div class="kpi"><b>'+inf.contadas+'</b><span>Contadas</span></div><div class="kpi"><b>'+inf.difs.length+'</b><span>Con diferencia</span></div></div><div class="small muted">Faltan '+nf(inf.falt)+' u. · Sobran '+nf(inf.sobr)+' u. · Se pide el ajuste a control interno.</div>';
-  if(inf.difs.length) h+='<button class="btn ghost block" style="margin-top:8px" data-act="cyexcel">Descargar las diferencias (Excel)</button>';
+  if(CY.full.length) h+='<button class="btn gold block" style="margin-top:8px" data-act="cyconsol">Descargar el informe consolidado (Excel)</button>';
+  if(inf.difs.length) h+='<button class="btn ghost block" style="margin-top:8px" data-act="cyexcel">Descargar solo las diferencias (Excel)</button>';
   /* tareas */
   var act=CY.full.filter(function(t){ return t.d.estado!=="completada"; }), fin=CY.full.filter(function(t){ return t.d.estado==="completada"; }).sort(function(a,b){ return String(b.d.fecha).localeCompare(String(a.d.fecha)); });
   h+='<h2>Conteos en curso ('+act.length+')</h2>'+(act.length?act.map(function(t){ return rcTareaHtml({id:t.id,datos:t.d}); }).join(""):'<div class="empty">No hay conteos en curso.</div>');
@@ -4096,12 +4097,28 @@ ACT.clcerrar=async function(){
   try{ var todos=s.aux.concat(s.marcas); for(var i=0;i<todos.length;i++){ await DB.patch("conteos_libres",todos[i].id,{estado:"cerrado",cierreEn:ahora(),cierrePor:S.me.id}); } toast("Conteo cerrado",4000); await clCargar(); render(); }
   catch(e){ toast("No se pudo cerrar: "+(e.message||e),6000); }
 };
-ACT.clexcel=function(){
-  var s=clSesion(CL.sid); if(!s){ toast("No hay datos"); return; } var cs=clConsolidado(s); if(!cs.length){ toast("Todavía no hay referencias contadas"); return; }
-  var conF=!!CL.foto, cab=["Fecha","Bodega","Referencia","Descripcion","U.E","Cajas","Sueltas","Total unidades"].concat(conF?["Sistema (u.)","Diferencia (u.)","Estado"]:[]).concat(["Auxiliares","Detalle por auxiliar"]);
-  var filas=[cab].concat(cs.map(function(o){ var x=cajasUni(o.total,o.ue); return [s.fecha,s.bodega,o.ref,o.desc,o.ue,x.c,x.s,o.total].concat(conF?[o.esp==null?"":o.esp,o.dif==null?"":o.dif,o.estado]:[]).concat([o.por.length,o.por.map(function(p){ return p.n+" "+p.u; }).join("; ")]); }));
-  descargarXlsx("Conteo_libre_"+s.bodega+"_"+s.fecha+".xlsx","Consolidado",filas);
-};
+/* Excel de hojas varias (el descargarXlsx común solo trae una) */
+function descargarXlsxMulti(nombre,hojas){
+  try{ var wb=XLSX.utils.book_new(); hojas.forEach(function(h){ XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(h[1]),h[0]); }); XLSX.writeFile(wb,nombre); toast("Descargado: "+nombre); }
+  catch(e){ toast("No se pudo generar el Excel: "+(e.message||e)); }
+}
+/* Descarga lo contado de una sesión: hoja «Consolidado» (suma de todos, con Sistema/Diferencia si hay existencias) y hoja «Detalle por auxiliar» (quién contó qué) */
+async function clExportar(sid){
+  var s=clSesion(sid); if(!s){ toast("No hay datos de ese conteo"); return; }
+  var sid0=CL.sid, foto0=CL.foto, bod0=CL.bodega;
+  try{
+    var r=await DB.get("conteos_libres_foto",sid); CL.sid=sid; CL.foto=r?r.datos:null; CL.bodega=s.bodega;
+    var cs=clConsolidado(s), conF=!!CL.foto; if(!cs.length){ toast("Todavía no hay referencias contadas"); return; }
+    var cab=["Fecha","Bodega","Referencia","Descripcion","U.E","Cajas","Sueltas","Total unidades"].concat(conF?["Sistema (u.)","Diferencia (u.)","Estado"]:[]).concat(["Auxiliares","Detalle por auxiliar"]);
+    var cons=[cab].concat(cs.map(function(o){ var x=cajasUni(o.total,o.ue); return [s.fecha,s.bodega,o.ref,o.desc,o.ue,x.c,x.s,o.total].concat(conF?[o.esp==null?"":o.esp,o.dif==null?"":o.dif,o.estado]:[]).concat([o.por.length,o.por.map(function(p){ return p.n+" "+p.u; }).join("; ")]); }));
+    var det=[["Fecha","Bodega","Auxiliar","Referencia","Descripcion","U.E","Cajas","Sueltas","Total unidades","Ultima actualizacion"]];
+    s.aux.forEach(function(x){ var c=x.d.cont||{}; Object.keys(c).sort(ordenRef).forEach(function(rf){ var i=clInfo(rf), q=cajasUni(c[rf],i.ue); det.push([s.fecha,s.bodega,x.d.nombre||nombreDe(x.d.uid),rf,i.d,i.ue,q.c,q.s,c[rf],(x.d.actualizadoEn||"").slice(0,16).replace("T"," ")]); }); });
+    descargarXlsxMulti("Conteo_libre_"+s.bodega+"_"+s.fecha+".xlsx",[["Consolidado",cons],["Detalle por auxiliar",det]]);
+  }catch(e){ toast("No se pudo generar el Excel: "+(e.message||e),6000); }
+  finally{ CL.sid=sid0; CL.foto=foto0; CL.bodega=bod0; }
+}
+ACT.clexcel=function(){ clExportar(CL.sid); };
+ACT.clexcelsid=function(el,d){ clExportar(d("sid")); };
 /* ---- archivo de existencias de SIESA (opcional, solo coordinador) ---- */
 function clLeerFoto(lista,bodega){
   var refs={}, err=[], vistas={}, filas=0;
@@ -4134,12 +4151,12 @@ ACT.clempezarfoto=function(){
 ACT.clfoto=function(){ if(!esCoord()||!CL.sid) return; clSubirFoto(CL.sid,CL.bodega); };
 function clInicioHtml(){
   var hoyF=hoy(), ses=clSesiones(), act=ses.filter(function(s){ return s.estado==="abierto"; }), pre=String(coActual()).slice(-2), h="";
-  if(act.length) h+='<h2>Conteos abiertos</h2><p class="small muted">Si la bodega ya se está contando, únete: lo de todos se suma en un solo resultado.</p>'+act.map(function(s){ return '<div class="card gold"><div class="row"><b class="grow">Bodega '+esc(s.bodega)+'</b>'+(s.conFoto?'<span class="chip info">Con existencias</span>':'')+'<span class="chip info">'+esc(s.fecha.slice(5))+'</span></div><div class="small muted">'+s.aux.length+' auxiliar'+(s.aux.length!==1?'es':'')+' contando</div><div class="sp"></div><button class="btn gold block" data-act="clunirse" data-sid="'+esc(s.sid)+'">Unirme y contar</button></div>'; }).join("");
+  if(act.length) h+='<h2>Conteos abiertos</h2><p class="small muted">Si la bodega ya se está contando, únete: lo de todos se suma en un solo resultado.</p>'+act.map(function(s){ return '<div class="card gold"><div class="row"><b class="grow">Bodega '+esc(s.bodega)+'</b>'+(s.conFoto?'<span class="chip info">Con existencias</span>':'')+'<span class="chip info">'+esc(s.fecha.slice(5))+'</span></div><div class="small muted">'+s.aux.length+' auxiliar'+(s.aux.length!==1?'es':'')+' contando</div><div class="sp"></div><button class="btn gold block" data-act="clunirse" data-sid="'+esc(s.sid)+'">Unirme y contar</button>'+(esCoord()?'<div class="sp"></div><button class="btn ghost block" data-act="clexcelsid" data-sid="'+esc(s.sid)+'">Descargar lo contado hasta ahora (Excel)</button>':'')+'</div>'; }).join("");
   h+='<h2>Empezar a contar una bodega</h2><div class="card"><label class="lb" style="margin-top:0">Código de la bodega</label><input id="clBod" type="text" placeholder="Escribe el código o elige uno" autocapitalize="characters"><div class="row" style="margin-top:8px;flex-wrap:wrap">'+CL_SUF.map(function(x){ return '<span class="chip btn2" data-act="clsufijo" data-s="'+x+'">'+pre+x+'</span>'; }).join("")+'</div><p class="small muted">Los botones solo rellenan el código; puedes corregirlo. Cuenta a ciegas: escaneas cada producto y escribes cajas y unidades sueltas.</p><button class="btn gold block" data-act="clempezar">Empezar a contar</button>'+
     (esCoord()?'<div class="sp"></div><button class="btn ghost block" data-act="clempezarfoto">Cargar las existencias de SIESA de esta bodega (opcional)</button><p class="small muted">Con el archivo la app reconoce los productos aunque no estén en el maestro, ve cuáles faltan por contar y calcula las diferencias. El auxiliar sigue contando a ciegas.</p>':'')+'</div>';
   if(esCoord()){
     h+='<div class="sp"></div><button class="btn ghost block" data-act="clhist">'+(CL.hist?"Ocultar el historial":"Ver el historial de conteos")+'</button>';
-    if(CL.hist){ var cer=ses.filter(function(s){ return s.estado==="cerrado"||s.fecha!==hoyF; }); h+=cer.length?cer.slice(0,60).map(function(s){ return '<div class="card"><div class="row"><b class="grow">Bodega '+esc(s.bodega)+' · '+esc(s.fecha)+'</b><span class="chip '+(s.estado==="cerrado"?"st-ok":"warn")+'">'+(s.estado==="cerrado"?"Cerrado":"Abierto")+'</span></div><div class="small muted">'+s.aux.length+' auxiliar'+(s.aux.length!==1?'es':'')+' · '+nf(s.nref)+' referencias · '+nf(s.tot)+' unidades'+(s.conFoto?' · con existencias':'')+'</div><div class="sp"></div><button class="btn ghost sm" data-act="clver" data-sid="'+esc(s.sid)+'">Ver consolidado</button></div>'; }).join(""):'<p class="muted small">Aún no hay conteos anteriores.</p>'; }
+    if(CL.hist){ var cer=ses.filter(function(s){ return s.estado==="cerrado"||s.fecha!==hoyF; }); h+=cer.length?cer.slice(0,60).map(function(s){ return '<div class="card"><div class="row"><b class="grow">Bodega '+esc(s.bodega)+' · '+esc(s.fecha)+'</b><span class="chip '+(s.estado==="cerrado"?"st-ok":"warn")+'">'+(s.estado==="cerrado"?"Cerrado":"Abierto")+'</span></div><div class="small muted">'+s.aux.length+' auxiliar'+(s.aux.length!==1?'es':'')+' · '+nf(s.nref)+' referencias · '+nf(s.tot)+' unidades'+(s.conFoto?' · con existencias':'')+'</div><div class="sp"></div><div class="row"><button class="btn ghost sm" data-act="clver" data-sid="'+esc(s.sid)+'">Ver consolidado</button><button class="btn gold sm" data-act="clexcelsid" data-sid="'+esc(s.sid)+'">Descargar Excel</button></div></div>'; }).join(""):'<p class="muted small">Aún no hay conteos anteriores.</p>'; }
   }
   return h;
 }
@@ -4152,7 +4169,7 @@ function clVistaConteo(){
     var cs=clConsolidado(s), tot=cs.reduce(function(a,o){ return a+o.total; },0), sinC=cs.filter(function(o){ return o.estado==="Sin contar"; }).length, conD=cs.filter(function(o){ return o.estado==="Faltante"||o.estado==="Sobrante"||o.estado==="Hallazgo"; }).length;
     var vis=(conF&&CL.soloDif)?cs.filter(function(o){ return o.estado!=="Cuadra"; }):cs;
     h+='<div class="kpis"><div class="kpi"><b>'+nf(cs.length)+'</b><span>Referencias</span></div><div class="kpi"><b>'+nf(tot)+'</b><span>Unidades contadas</span></div><div class="kpi"><b>'+(s?s.aux.length:0)+'</b><span>Auxiliares</span></div>'+(conF?'<div class="kpi"><b>'+nf(sinC)+'</b><span>Sin contar</span></div><div class="kpi"><b>'+nf(conD)+'</b><span>Con diferencia</span></div>':'')+'</div>'+
-      '<button class="btn gold block" data-act="clexcel">Descargar Excel del consolidado</button>'+
+      '<button class="btn gold block" data-act="clexcel">Descargar lo contado (Excel: consolidado y detalle por auxiliar)</button>'+
       (abierto?'<div class="sp"></div><button class="btn ghost block" data-act="clfoto">'+(conF?'Reemplazar las existencias de SIESA':'Cargar las existencias de SIESA de esta bodega')+'</button>':'')+
       (conF?'<div class="sp"></div><button class="btn ghost block" data-act="cldif">'+(CL.soloDif?'Mostrar todas las referencias':'Mostrar solo las que no cuadran')+'</button>':'')+
       (abierto&&s?'<div class="sp"></div><button class="btn red block" data-act="clcerrar">Cerrar el conteo de esta bodega</button>':'')+'<div class="sp"></div>'+
@@ -4194,6 +4211,24 @@ VIEWS.conteolibre=function(){
   /* mientras se cuenta, se trae lo de los demás cada 25 s (para que los pendientes se vayan descontando) */
   if(CL.tm) clearTimeout(CL.tm);
   if(CL.sid&&clAbierto()) CL.tm=setTimeout(function(){ var c=cur(); if(c&&c.v==="conteolibre"&&CL.sid&&!document.querySelector(".sheet-bg")&&!(document.activeElement&&document.activeElement.id==="clq")) clRefrescar(); },25000);
+};
+
+/* ====================== INFORME CONSOLIDADO DEL CONTEO CÍCLICO (Excel) ======================
+   Todo lo contado (cuadre o no), con esperado SIESA, pendiente de despacho, esperado ajustado, contado y diferencia, más el resumen y lo que falta del plan. */
+ACT.cyconsol=function(){
+  if(!CY.full.length){ toast("Todavía no hay conteos publicados"); return; }
+  var p=CY.plan||{refs:[],hechas:{},publicadas:{}}, clase={}, filas=[["Fecha","Conteo","Auxiliar","Referencia","Descripcion","Clase","Esperado SIESA (u.)","Pendiente de despacho (u.)","Esperado ajustado (u.)","Contado (u.)","Diferencia (u.)","Estado","Conteo terminado"]];
+  (p.refs||[]).forEach(function(r){ clase[r[0]]=r[4]||""; });
+  var contadas=0, cuadran=0, falt=0, sobr=0, porC={A:[0,0],B:[0,0],C:[0,0]}, vistas={};
+  CY.full.slice().sort(function(a,b){ return String(a.d.fecha).localeCompare(String(b.d.fecha)); }).forEach(function(t){ var d=t.d, cont=d.cont||{}, ss=d.siesa||{}, pe=d.pend||{};
+    (d.items||[]).forEach(function(a){ var ref=a[0]; if(cont[ref]===undefined) return; var esp=+a[4]||0, c=+cont[ref]||0, dif=c-esp, hall=(a[7]==="HALLAZGO"), est=hall&&esp===0?"Hallazgo":dif===0?"Cuadra":dif<0?"Faltante":"Sobrante";
+      contadas++; if(dif===0) cuadran++; else if(dif<0) falt+=-dif; else sobr+=dif; vistas[ref]=1; var k=clase[ref]||"";
+      filas.push([d.fecha,d.titulo||"",d.asignadoNombre||nombreDe(d.asignadoId),ref,a[1]||"",k,ss[ref]!=null?ss[ref]:esp,pe[ref]||0,esp,c,dif,est,d.estado==="completada"?"Sí":"No (en curso)"]); }); });
+  (p.refs||[]).forEach(function(r){ var k=r[4]||"C"; if(!porC[k]) porC[k]=[0,0]; porC[k][0]++; if((p.hechas||{})[r[0]]) porC[k][1]++; });
+  var tot=(p.refs||[]).length, hechas=Object.keys(p.hechas||{}).length;
+  var res=[["Concepto","Valor"],["Referencias del plan",tot],["Referencias contadas (cerradas)",hechas],["Referencias pendientes del plan",tot-hechas],["Contadas en este informe",contadas],["Cuadran",cuadran],["Con diferencia",contadas-cuadran],["Confiabilidad",contadas?Math.round(cuadran/contadas*1000)/10+" %":""],["Faltan (u.)",falt],["Sobran (u.)",sobr],["Clase A (contadas/total)",porC.A[1]+"/"+porC.A[0]],["Clase B (contadas/total)",porC.B[1]+"/"+porC.B[0]],["Clase C (contadas/total)",porC.C[1]+"/"+porC.C[0]]];
+  var pen=[["Referencia","Descripcion","Clase","Estado"]]; (p.refs||[]).forEach(function(r){ if((p.hechas||{})[r[0]]) return; pen.push([r[0],r[1]||"",r[4]||"",(p.publicadas||{})[r[0]]?"Publicada, sin contar":"Sin publicar"]); });
+  descargarXlsxMulti("Conteo_ciclico_consolidado_"+hoy()+".xlsx",[["Consolidado",filas],["Resumen",res],["Pendientes del plan",pen]]);
 };
 
 /* ===== 65_listado.js ===== */
