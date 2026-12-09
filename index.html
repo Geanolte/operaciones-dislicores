@@ -3603,6 +3603,7 @@ function cyInforme(){
   tareas.forEach(function(t){ var d=t.d; contadas+=d.ok||0; (d.nov||[]).forEach(function(n){ var dif=n[2]-n[1]; difs.push({fecha:d.fecha,ref:n[0],desc:n[3]||"",esp:n[1],cont:n[2],dif:dif,k:clase[n[0]]||"-"}); if(dif<0) falt+=-dif; else sobr+=dif; }); });
   return {tareas:tareas.length,contadas:contadas,difs:difs,falt:falt,sobr:sobr,conf:contadas?1-difs.length/contadas:null};
 }
+function cyBtnDel(t){ return '<div style="text-align:right;margin:-4px 0 8px"><button class="btn ghost sm" data-act="cydel" data-id="'+esc(t.id)+'">Eliminar este conteo</button></div>'; }
 VIEWS.ciclico=function(){
   topbar("Conteo cíclico",subtituloUsuario(),true);
   var p=CY.plan, h=selectorCiudad("cyco")+avisoObra("Conteo cíclico en pruebas: el plan, el conteo a ciegas y el informe ya funcionan; falta afinar detalles con el uso.")+'<h1>Conteo cíclico</h1>';
@@ -3631,8 +3632,9 @@ VIEWS.ciclico=function(){
   if(inf.difs.length) h+='<button class="btn ghost block" style="margin-top:8px" data-act="cyexcel">Descargar solo las diferencias (Excel)</button>';
   /* tareas */
   var act=CY.full.filter(function(t){ return t.d.estado!=="completada"; }), fin=CY.full.filter(function(t){ return t.d.estado==="completada"; }).sort(function(a,b){ return String(b.d.fecha).localeCompare(String(a.d.fecha)); });
-  h+='<h2>Conteos en curso ('+act.length+')</h2>'+(act.length?act.map(function(t){ return rcTareaHtml({id:t.id,datos:t.d}); }).join(""):'<div class="empty">No hay conteos en curso.</div>');
-  if(fin.length) h+='<h2>Conteos terminados</h2>'+fin.slice(0,12).map(function(t){ return rcTareaHtml({id:t.id,datos:t.d}); }).join("");
+  h+='<h2>Conteos en curso ('+act.length+')</h2>'+(act.length?act.map(function(t){ return rcTareaHtml({id:t.id,datos:t.d})+cyBtnDel(t); }).join(""):'<div class="empty">No hay conteos en curso.</div>');
+  if(fin.length) h+='<h2>Conteos terminados</h2>'+fin.slice(0,12).map(function(t){ return rcTareaHtml({id:t.id,datos:t.d})+cyBtnDel(t); }).join("");
+  h+='<div class="sp"></div><button class="btn ghost block" data-act="cyborrartodo">Eliminar todo el conteo cíclico (plan y conteos)</button>';
   app(h);
 };
 ACT.cyco=function(el,d){ S.coSel=d("co"); LS.setRaw("ops_cosel",S.coSel); CY.plan=null; CY.full=[]; CY.abc=null; CY.foto=null; render(); cargarCiclico(); };
@@ -4151,12 +4153,12 @@ ACT.clempezarfoto=function(){
 ACT.clfoto=function(){ if(!esCoord()||!CL.sid) return; clSubirFoto(CL.sid,CL.bodega); };
 function clInicioHtml(){
   var hoyF=hoy(), ses=clSesiones(), act=ses.filter(function(s){ return s.estado==="abierto"; }), pre=String(coActual()).slice(-2), h="";
-  if(act.length) h+='<h2>Conteos abiertos</h2><p class="small muted">Si la bodega ya se está contando, únete: lo de todos se suma en un solo resultado.</p>'+act.map(function(s){ return '<div class="card gold"><div class="row"><b class="grow">Bodega '+esc(s.bodega)+'</b>'+(s.conFoto?'<span class="chip info">Con existencias</span>':'')+'<span class="chip info">'+esc(s.fecha.slice(5))+'</span></div><div class="small muted">'+s.aux.length+' auxiliar'+(s.aux.length!==1?'es':'')+' contando</div><div class="sp"></div><button class="btn gold block" data-act="clunirse" data-sid="'+esc(s.sid)+'">Unirme y contar</button>'+(esCoord()?'<div class="sp"></div><button class="btn ghost block" data-act="clexcelsid" data-sid="'+esc(s.sid)+'">Descargar lo contado hasta ahora (Excel)</button>':'')+'</div>'; }).join("");
+  if(act.length) h+='<h2>Conteos abiertos</h2><p class="small muted">Si la bodega ya se está contando, únete: lo de todos se suma en un solo resultado.</p>'+act.map(function(s){ return '<div class="card gold"><div class="row"><b class="grow">Bodega '+esc(s.bodega)+'</b>'+(s.conFoto?'<span class="chip info">Con existencias</span>':'')+'<span class="chip info">'+esc(s.fecha.slice(5))+'</span></div><div class="small muted">'+s.aux.length+' auxiliar'+(s.aux.length!==1?'es':'')+' contando</div><div class="sp"></div><button class="btn gold block" data-act="clunirse" data-sid="'+esc(s.sid)+'">Unirme y contar</button>'+(esCoord()?'<div class="sp"></div><button class="btn ghost block" data-act="clexcelsid" data-sid="'+esc(s.sid)+'">Descargar lo contado hasta ahora (Excel)</button><div class="sp"></div><button class="btn ghost block" data-act="cleliminar" data-sid="'+esc(s.sid)+'">Eliminar este conteo</button>':'')+'</div>'; }).join("");
   h+='<h2>Empezar a contar una bodega</h2><div class="card"><label class="lb" style="margin-top:0">Código de la bodega</label><input id="clBod" type="text" placeholder="Escribe el código o elige uno" autocapitalize="characters"><div class="row" style="margin-top:8px;flex-wrap:wrap">'+CL_SUF.map(function(x){ return '<span class="chip btn2" data-act="clsufijo" data-s="'+x+'">'+pre+x+'</span>'; }).join("")+'</div><p class="small muted">Los botones solo rellenan el código; puedes corregirlo. Cuenta a ciegas: escaneas cada producto y escribes cajas y unidades sueltas.</p><button class="btn gold block" data-act="clempezar">Empezar a contar</button>'+
     (esCoord()?'<div class="sp"></div><button class="btn ghost block" data-act="clempezarfoto">Cargar las existencias de SIESA de esta bodega (opcional)</button><p class="small muted">Con el archivo la app reconoce los productos aunque no estén en el maestro, ve cuáles faltan por contar y calcula las diferencias. El auxiliar sigue contando a ciegas.</p>':'')+'</div>';
   if(esCoord()){
     h+='<div class="sp"></div><button class="btn ghost block" data-act="clhist">'+(CL.hist?"Ocultar el historial":"Ver el historial de conteos")+'</button>';
-    if(CL.hist){ var cer=ses.filter(function(s){ return s.estado==="cerrado"||s.fecha!==hoyF; }); h+=cer.length?cer.slice(0,60).map(function(s){ return '<div class="card"><div class="row"><b class="grow">Bodega '+esc(s.bodega)+' · '+esc(s.fecha)+'</b><span class="chip '+(s.estado==="cerrado"?"st-ok":"warn")+'">'+(s.estado==="cerrado"?"Cerrado":"Abierto")+'</span></div><div class="small muted">'+s.aux.length+' auxiliar'+(s.aux.length!==1?'es':'')+' · '+nf(s.nref)+' referencias · '+nf(s.tot)+' unidades'+(s.conFoto?' · con existencias':'')+'</div><div class="sp"></div><div class="row"><button class="btn ghost sm" data-act="clver" data-sid="'+esc(s.sid)+'">Ver consolidado</button><button class="btn gold sm" data-act="clexcelsid" data-sid="'+esc(s.sid)+'">Descargar Excel</button></div></div>'; }).join(""):'<p class="muted small">Aún no hay conteos anteriores.</p>'; }
+    if(CL.hist){ var cer=ses.filter(function(s){ return s.estado==="cerrado"||s.fecha!==hoyF; }); h+=cer.length?cer.slice(0,60).map(function(s){ return '<div class="card"><div class="row"><b class="grow">Bodega '+esc(s.bodega)+' · '+esc(s.fecha)+'</b><span class="chip '+(s.estado==="cerrado"?"st-ok":"warn")+'">'+(s.estado==="cerrado"?"Cerrado":"Abierto")+'</span></div><div class="small muted">'+s.aux.length+' auxiliar'+(s.aux.length!==1?'es':'')+' · '+nf(s.nref)+' referencias · '+nf(s.tot)+' unidades'+(s.conFoto?' · con existencias':'')+'</div><div class="sp"></div><div class="row"><button class="btn ghost sm" data-act="clver" data-sid="'+esc(s.sid)+'">Ver consolidado</button><button class="btn gold sm" data-act="clexcelsid" data-sid="'+esc(s.sid)+'">Descargar Excel</button><button class="btn ghost sm" data-act="cleliminar" data-sid="'+esc(s.sid)+'">Eliminar</button></div></div>'; }).join(""):'<p class="muted small">Aún no hay conteos anteriores.</p>'; }
   }
   return h;
 }
@@ -4172,7 +4174,7 @@ function clVistaConteo(){
       '<button class="btn gold block" data-act="clexcel">Descargar lo contado (Excel: consolidado y detalle por auxiliar)</button>'+
       (abierto?'<div class="sp"></div><button class="btn ghost block" data-act="clfoto">'+(conF?'Reemplazar las existencias de SIESA':'Cargar las existencias de SIESA de esta bodega')+'</button>':'')+
       (conF?'<div class="sp"></div><button class="btn ghost block" data-act="cldif">'+(CL.soloDif?'Mostrar todas las referencias':'Mostrar solo las que no cuadran')+'</button>':'')+
-      (abierto&&s?'<div class="sp"></div><button class="btn red block" data-act="clcerrar">Cerrar el conteo de esta bodega</button>':'')+'<div class="sp"></div>'+
+      (abierto&&s?'<div class="sp"></div><button class="btn red block" data-act="clcerrar">Cerrar el conteo de esta bodega</button>':'')+(s?'<div class="sp"></div><button class="btn ghost block" data-act="cleliminar" data-sid="'+esc(s.sid)+'">Eliminar este conteo</button>':'')+'<div class="sp"></div>'+
       (vis.length?vis.slice(0,300).map(function(o){ var cls=o.estado==="Cuadra"?"ok":(o.estado==="Sin contar"?"":"parc");
         return '<div class="line '+cls+'" style="cursor:default"><div style="min-width:0"><div class="r">'+esc(o.ref)+'</div><div class="d">'+esc(o.desc)+'</div><div class="row">'+(conF?'<span class="chip '+(o.estado==="Cuadra"?"st-ok":o.estado==="Sin contar"?"info":"warn")+'">'+esc(o.estado)+(o.dif?' '+esc(fmtQty(Math.abs(o.dif),o.ue)):'')+'</span>'+(o.esp!=null?'<span class="chip info">Sistema '+esc(fmtQty(o.esp,o.ue))+'</span>':''):'')+o.por.map(function(p){ return '<span class="chip info">'+esc(p.n)+' '+esc(fmtQty(p.u,o.ue))+'</span>'; }).join("")+'</div></div><div class="q">'+(o.contada?esc(fmtQty(o.total,o.ue)):'<span class="muted">—</span>')+'</div></div>'; }).join("")+(vis.length>300?'<p class="small muted">Se muestran 300 de '+vis.length+'; el Excel trae todas.</p>':''):'<p class="muted" style="text-align:center;padding:20px">'+(conF&&CL.soloDif?'Todo lo contado cuadra con el sistema.':'Todavía nadie ha contado referencias.')+'</p>');
     return h;
@@ -4229,6 +4231,42 @@ ACT.cyconsol=function(){
   var res=[["Concepto","Valor"],["Referencias del plan",tot],["Referencias contadas (cerradas)",hechas],["Referencias pendientes del plan",tot-hechas],["Contadas en este informe",contadas],["Cuadran",cuadran],["Con diferencia",contadas-cuadran],["Confiabilidad",contadas?Math.round(cuadran/contadas*1000)/10+" %":""],["Faltan (u.)",falt],["Sobran (u.)",sobr],["Clase A (contadas/total)",porC.A[1]+"/"+porC.A[0]],["Clase B (contadas/total)",porC.B[1]+"/"+porC.B[0]],["Clase C (contadas/total)",porC.C[1]+"/"+porC.C[0]]];
   var pen=[["Referencia","Descripcion","Clase","Estado"]]; (p.refs||[]).forEach(function(r){ if((p.hechas||{})[r[0]]) return; pen.push([r[0],r[1]||"",r[4]||"",(p.publicadas||{})[r[0]]?"Publicada, sin contar":"Sin publicar"]); });
   descargarXlsxMulti("Conteo_ciclico_consolidado_"+hoy()+".xlsx",[["Consolidado",filas],["Resumen",res],["Pendientes del plan",pen]]);
+};
+
+/* Eliminar un conteo libre completo (todos los auxiliares, la marca de sesión y el archivo de existencias). Solo coordinador. */
+ACT.cleliminar=async function(el,d){
+  if(!esCoord()) return; var sid=d("sid")||CL.sid, s=clSesion(sid); if(!s){ toast("No se encontró ese conteo"); return; }
+  if(!confirm("¿Eliminar el conteo de la bodega "+s.bodega+" del "+s.fecha+"?\nSe borra lo contado por "+s.aux.length+" auxiliar"+(s.aux.length!==1?"es":"")+" ("+nf(s.nref)+" referencias) y el archivo de existencias. No se puede deshacer.")) return;
+  try{
+    var todos=s.aux.concat(s.marcas||[]); for(var i=0;i<todos.length;i++) await DB.del("conteos_libres",todos[i].id);
+    try{ await DB.del("conteos_libres_foto",sid); }catch(e){}
+    CL.docs=CL.docs.filter(function(x){ return String(x.id).indexOf(sid+"--")!==0; });
+    if(CL.sid===sid){ CL.sid=""; CL.bodega=""; CL.foto=null; CL.vista="mio"; }
+    toast("Conteo eliminado"); render(); clRefrescar();
+  }catch(e){ toast("No se pudo eliminar: "+(e.message||e),7000); clRefrescar(); }
+};
+
+/* ====================== ELIMINAR CONTEOS CÍCLICOS ====================== */
+/* Un conteo (tarea): se borra y las referencias que cubría vuelven a quedar pendientes en el plan */
+ACT.cydel=async function(el,d){
+  if(!esCoord()) return; var t=CY.full.filter(function(x){ return x.id===d("id"); })[0]; if(!t){ toast("No se encontró ese conteo"); return; }
+  var items=t.d.items||[];
+  if(!confirm("¿Eliminar este conteo ("+(t.d.fecha||"")+", "+items.length+" referencias"+(t.d.asignadoNombre?", "+t.d.asignadoNombre:"")+")?\nLas referencias vuelven a quedar pendientes en el plan. No se puede deshacer.")) return;
+  try{
+    await DB.del("ops_tareas",t.id);
+    var p=CY.plan; if(p){ var dh=0; items.forEach(function(a){ var r=a[0]; if(p.hechas&&p.hechas[r]!==undefined){ delete p.hechas[r]; dh++; } if(p.publicadas&&p.publicadas[r]!==undefined) delete p.publicadas[r]; }); await DB.set("ciclico_planes",p.co||coActual(),p); }
+    CY.full=CY.full.filter(function(x){ return x.id!==t.id; }); toast("Conteo eliminado"); render();
+  }catch(e){ toast("No se pudo eliminar: "+(e.message||e),7000); cargarCiclico(); }
+};
+/* Todo el cíclico de la ciudad: plan y conteos */
+ACT.cyborrartodo=async function(){
+  if(!esCoord()) return; var co=coActual(), n=CY.full.length;
+  if(!confirm("¿Eliminar TODO el conteo cíclico de "+co+"?\nSe borran el plan y los "+n+" conteos (en curso y terminados). Luego podrás crear un plan nuevo. No se puede deshacer.")) return;
+  if(!confirm("Confirma otra vez: se pierde el avance y el informe del conteo cíclico de "+co+".")) return;
+  try{
+    for(var i=0;i<CY.full.length;i++) await DB.del("ops_tareas",CY.full[i].id);
+    await DB.del("ciclico_planes",co); CY.plan=null; CY.full=[]; CY.abc=null; CY.foto=null; toast("Conteo cíclico eliminado"); render();
+  }catch(e){ toast("No se pudo eliminar todo: "+(e.message||e),7000); cargarCiclico(); }
 };
 
 /* ===== 65_listado.js ===== */
