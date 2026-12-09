@@ -4015,7 +4015,9 @@ async function clTraerFoto(){
   CL.foto=null; if(!CL.sid) return;
   try{ var r=await DB.get("conteos_libres_foto",CL.sid); CL.foto=r?r.datos:null; }catch(e){}
 }
-function clRefrescar(){ return Promise.all([clCargar(),clTraerFoto()]).then(function(){ var c=cur(); if(c&&c.v==="conteolibre") render(); }); }
+/* el auxiliar no carga el maestro al entrar (solo el coordinador): se trae aquí, una vez, para reconocer productos y descripciones */
+function clMaestro(){ if(Object.keys(S.mae).length>50||CL.maeP) return CL.maeP||Promise.resolve(); CL.maeP=DB.list("maestro",{all:true}).then(function(rows){ var m={}; rows.forEach(function(r){ m[r.id]=r.datos; }); S.mae=m; S.maeT=Date.now(); LS.set("ops_mae",m); }).catch(function(){}).then(function(){ CL.maeP=null; }); return CL.maeP; }
+function clRefrescar(){ return Promise.all([clCargar(),clTraerFoto(),clMaestro()]).then(function(){ var c=cur(); if(c&&c.v==="conteolibre") render(); }); }
 function clSesiones(){
   var m={}; CL.docs.forEach(function(x){ var d=x.d; if(!d.sid) return; var s=m[d.sid]; if(!s) s=m[d.sid]={sid:d.sid,bodega:d.bodega,fecha:d.fecha,estado:"abierto",aux:[],marcas:[],conFoto:false,refs:{},tot:0};
     if(d.estado==="cerrado") s.estado="cerrado"; if(d.tipo==="sesion"){ s.marcas.push(x); if(d.conFoto) s.conFoto=true; } else s.aux.push(x); });
